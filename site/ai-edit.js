@@ -1387,8 +1387,17 @@
       v.muted = true;
       v.playsInline = true;
       v.preload = 'auto';
+      // Keep analysis playback out of the editor's render tree.  A detached
+      // video can be throttled by the browser; a tiny off-screen element keeps
+      // play() reliable without painting a second visible preview.
+      v.setAttribute('aria-hidden', 'true');
+      v.style.cssText = 'position:fixed;left:-10000px;top:-10000px;width:2px;height:2px;opacity:0;pointer-events:none;';
+      document.body.appendChild(v);
       v.src = assetUrl;
-      const done = (ok) => resolve(ok ? v : null);
+      const done = (ok) => {
+        if (!ok) v.remove();
+        resolve(ok ? v : null);
+      };
       const timer = setTimeout(() => done(v.readyState >= 2), 2000);
       v.onloadeddata = () => { clearTimeout(timer); done(true); };
       v.onerror = () => { clearTimeout(timer); done(false); };
@@ -2237,7 +2246,12 @@
           { dx: 0.03, dy: 0.12 },
         ];
 
-        const stageCanvas = document.querySelector('[data-stage] canvas');
+        // Do not read the live stage canvas during Viewing.  That forces the
+        // editor's full-resolution preview to participate in every analysis
+        // sample and was the main source of GPU/CPU contention.  The analyzer
+        // video is used instead; the stage is only a fallback if it cannot
+        // load.
+        const stageCanvas = analyzerVideo ? null : document.querySelector('[data-stage] canvas');
         let lastRenderMs = 0;
         let lastArrowMs = 0;
         let lastThinkMs = -99999;
@@ -2264,35 +2278,46 @@
           return best;
         };
 
-        if (agentConfig.viewing && typeof api.vS === 'function' && api.state) {
-          // Video stays at chosen play speed (viewSpeed), while Viewing arrow moves at steady 1x real-time speed!
-          if (viewSpeed > 1.1) {
-            api.state._aiMute = true;
-            api.state.audio = false;
-          }
+        if (agentConfig.viewing && analyzerVideo) {
+          // Play only the hidden analyzer video.  Starting api.vS() here used
+          // to drive the full editor preview at 1.5–5× while this loop also
+          // sampled frames and updated the timeline, causing severe lag.
+          const analyzerOffset = Math.max(0, primaryVideo.clipOffset || 0);
+          analyzerVideo.currentTime = Math.min(analyzerOffset, Math.max(0, (analyzerVideo.duration || analyzerOffset) - 0.05));
+          analyzerVideo.playbackRate = viewSpeed;
+          const analyzerPlayPromise = analyzerVideo.play();
+          if (analyzerPlayPromise?.catch) analyzerPlayPromise.catch(() => {});
           api.jr(vStart);
           scrollTimelineToTime(vStart);
-          api.vS(viewSpeed);
 
           let prevRelT = -1;
           let lastSampleRelT = -1;
-          const minSampleStep = clamp(0.22 * Math.max(1, viewSpeed * 0.35), 0.22, 0.45);
+          const minSampleStep = clamp(0.42 * Math.max(1, viewSpeed * 0.22), 0.42, 0.72);
           const safetyDeadline = performance.now() + ((origDur / viewSpeed) * 1000) + 4500;
+          const analysisStartedMs = performance.now();
+          let lastTimelineScrollMs = 0;
 
           while (!activeRunCancelled && performance.now() < safetyDeadline) {
-            const curAbsT = api.state.currentTime ?? vStart;
-            const curRelT = Math.max(0, curAbsT - vStart);
-            scrollTimelineToTime(curAbsT);
+            const mediaRelT = (analyzerVideo.currentTime || analyzerOffset) - analyzerOffset;
+            const wallRelT = ((performance.now() - analysisStartedMs) / 1000) * viewSpeed;
+            const curRelT = Math.max(0, Math.min(origDur, Math.max(mediaRelT, wallRelT * 0.92)));
+            const curAbsT = vStart + curRelT;
+            // Timeline scrolling is a layout operation; update it at most
+            // about twice per second instead of once per sampling iteration.
+            if (performance.now() - lastTimelineScrollMs >= 520) {
+              scrollTimelineToTime(curAbsT);
+              lastTimelineScrollMs = performance.now();
+            }
 
             // Stop cleanly on loop wrap-around or reaching video end
-            if ((prevRelT > 0.6 && curRelT < prevRelT - 0.5) || curRelT >= origDur - 0.08 || !api.state.playing) {
+            if ((prevRelT > 0.6 && curRelT < prevRelT - 0.5) || curRelT >= origDur - 0.08 || analyzerVideo.ended) {
               if (curRelT >= origDur - 0.35 || prevRelT >= origDur * 0.75) break;
             }
             prevRelT = Math.max(prevRelT, curRelT);
 
             if (curRelT - lastSampleRelT >= minSampleStep || lastSampleRelT < 0) {
               lastSampleRelT = curRelT;
-              const frame = await sampleSpatialFrame(analyzerVideo, primaryVideo.clipOffset + curRelT, canvas, ctx, prevPixels, stageCanvas);
+              const frame = await sampleSpatialFrame(analyzerVideo, analyzerOffset + curRelT, canvas, ctx, prevPixels, stageCanvas);
               prevPixels = frame.pixels;
 
               smoothX = smoothX * 0.45 + frame.subjX * 0.55;
@@ -2366,8 +2391,12 @@
               }
               stepIdx++;
             }
-            await sleep(45);
+            // Give the browser a meaningful idle slice between samples.  The
+            // analyzer is already running at viewSpeed, so a 75ms cadence is
+            // sufficient for editorial decisions and much gentler on laptops.
+            await sleep(75);
           }
+          analyzerVideo.pause();
           restoreUserPlayback();
         } else {
           // Fast silent background scan across entire video duration when Viewing animation is off
@@ -3329,6 +3358,7 @@
       if (analyzerVideo) {
         analyzerVideo.removeAttribute('src');
         analyzerVideo.load();
+        analyzerVideo.remove();
       }
       cursors.destroy();
       activeRunRunning = false;
