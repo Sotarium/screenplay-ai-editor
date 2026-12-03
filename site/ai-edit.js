@@ -3694,9 +3694,9 @@
   function ensureUI() {
     injectStyles();
     hideLogoFallback();
+    installPausedSeekSync(window.__spAi);
 
     if (!didInitWorkspace && window.__spAi?.project) {
-      installPausedSeekSync(window.__spAi);
       const { videos } = findTimelineVideos(window.__spAi);
       normalizeVideoWorkspace(window.__spAi);
       if (videos.length > 0) {
