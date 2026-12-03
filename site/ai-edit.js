@@ -22,8 +22,8 @@
     autoconfig: true,
     editIntensity: 'balanced',
     redCircles: true,
-    judging: true,
-    judgeGui: true,
+    judging: false,
+    judgeGui: false,
     useOpusApi: false,
     opusApiKey: '',
     opusOrgId: '',
@@ -36,9 +36,9 @@
     const saved = JSON.parse(localStorage.getItem('sp_ai_config') || 'null');
     if (saved && typeof saved === 'object') {
       agentConfig = { ...DEFAULT_AGENT_CONFIG, ...saved };
-      if (agentConfig.useOpusApi && !(agentConfig.opusApiKey || '').trim()) {
-        agentConfig.useOpusApi = false;
-      }
+      agentConfig.useOpusApi = false;
+      agentConfig.judging = false;
+      agentConfig.judgeGui = false;
       if (agentConfig.viewingSpeed === 6) agentConfig.viewingSpeed = 1;
     }
   } catch {}
@@ -2778,128 +2778,8 @@
           return;
         }
 
-        // =========================================================================
-        // 5. JUDGING AGENT — checks video canvas + exact timeline effect blocks & thinks!
-        // =========================================================================
-        if (agentConfig.judging && appliedBlocks.length > 0) {
-          const j0 = getTimelinePoint(winId, vStart, dur, vStart, 'camera');
-          cursors.judging.snapTo(j0.x, j0.y);
-          cursors.judging.show();
-          const jWait = 140;
-
-          const blocksToJudge = [...appliedBlocks].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
-          for (const blk of blocksToJudge) {
-            if (activeRunCancelled) break;
-            const bStart = blk.start ?? vStart;
-            api.jr(bStart);
-            scrollTimelineToTime(bStart);
-
-            // Step A: Look at the actual video player canvas at this effect's timestamp (never click outside viewport/canvas!)
-            const stRect = getStageRect();
-            const isOverlaySpot = blk.kind === 'circle' || blk.kind === 'arrow';
-            const normX = (isOverlaySpot && typeof blk.x === 'number') ? clamp(blk.x, 0.22, 0.78) : 0.50;
-            const normY = (isOverlaySpot && typeof blk.y === 'number') ? clamp(blk.y, 0.22, 0.78) : 0.42;
-            const tgtX = stRect.left + normX * stRect.width;
-            const tgtY = stRect.top + normY * stRect.height;
-            cursors.judging.setTarget(tgtX, tgtY);
-            cursors.judging.setLabel('Judging');
-            await cursors.waitArrival(cursors.judging, tgtX, tgtY, Math.max(60, Math.round(jWait * 0.65)), 340);
-            cursors.judging.setLabel('Judging');
-            cursors.rippleClick(tgtX, tgtY, '#10b981');
-            await sleep(jWait);
-
-            // Step B: Move onto the visible placed effect block INSIDE the timeline before clicking!
-            const rowHint = (blk.type === 'circle' || blk.type === 'text') ? 'actions' : 'camera';
-            const blkPt = getBlockElementCenter(blk.id, bStart) || getTimelinePoint(winId, vStart, dur, bStart, rowHint);
-            cursors.judging.setTarget(blkPt.x, blkPt.y);
-            cursors.judging.setLabel('Judging');
-            await cursors.waitArrival(cursors.judging, blkPt.x, blkPt.y, Math.max(60, Math.round(jWait * 0.65)), 340);
-            cursors.rippleClick(blkPt.x, blkPt.y, '#10b981');
-            await sleep(Math.max(55, Math.round(jWait * 0.85)));
-          }
-          cursors.judging.hide();
-        }
-
-        debrief.setSummary(`Placed ${appliedBlocks.length} distributed effects across ${fmtTime(dur)}${silentSpans.length ? ` (${silentSpans.length} silence cuts)` : ''}.`);
-        debrief.setStatus('Done');
-
         try { localStorage.setItem('sp_ai_edit_ids', JSON.stringify(newIds)); } catch {}
         api.jr(vStart);
-
-        // Open Judging Feedback GUI with "Tell Edit Agent" button if Judging + GUI enabled
-        if (agentConfig.judging && agentConfig.judgeGui && appliedBlocks.length > 0) {
-          evaluateAndShowFeedback(api, primaryVideo, observations, appliedBlocks, cursors, async (issues) => {
-          const cFix = createAgentCursors();
-          const fixedDesc = [];
-          api.Cl();
-          api.hm();
-          try {
-            const p0 = getTimelinePoint(winId, vStart, dur, vStart, 'camera');
-            cFix.editing.snapTo(p0.x, p0.y);
-            cFix.editing.show();
-
-            for (const iss of issues) {
-              if (!iss.type || iss.type === 'polish') continue;
-              const rowHint = iss.type === 'add_ring' ? 'actions' : 'camera';
-              api.jr(iss.time);
-              const tPt = (iss.block && getBlockElementCenter(iss.block.id, iss.time)) || getTimelinePoint(winId, vStart, dur, iss.time, rowHint);
-              cFix.editing.setTarget(tPt.x, tPt.y);
-              cFix.editing.setLabel('Editing');
-              await cFix.waitArrival(cFix.editing, tPt.x, tPt.y, 120, 340);
-              cFix.editing.setLabel('Editing');
-              cFix.rippleClick(tPt.x, tPt.y, '#3b82f6');
-              await sleep(140);
-
-              if (iss.type === 'add_mb' && iss.block) {
-                const mb = api.ds('motionBlur', iss.block.start);
-                if (mb) {
-                  registerBlk(mb);
-                  mb.duration = 0.24;
-                  mb.shutter = 0.016;
-                  mb.maxPx = 85;
-                  if (api.Kt(mb)) api.rG(mb, { shutter: 0.016, maxPx: 85 });
-                  api.EV(proj, mb.id);
-                  fixedDesc.push(`${fmtTime(iss.time - vStart)} · Added smooth motion blur`);
-                }
-              } else if (iss.type === 'fill_gap') {
-                const cam = api.ds('camTransform', snap(iss.time));
-                if (cam) {
-                  registerBlk(cam);
-                  cam.duration = 1.1;
-                  const target = mapSubjectToCamera(primaryVideo, 0.5, 0.36, round2(wideZoom + 0.24));
-                  if (api.Kt(cam)) api.rG(cam, { zoom: round2(wideZoom + 0.24), x: target.x, y: target.y });
-                  api.EV(proj, cam.id);
-                  fixedDesc.push(`${fmtTime(iss.time - vStart)} · Added gentle push to fix static hold`);
-                }
-              } else if (iss.type === 'trim_shake' && iss.block) {
-                api.ro(iss.block.id);
-                fixedDesc.push(`${fmtTime(iss.time - vStart)} · Removed shake from quiet pause`);
-              } else if (iss.type === 'add_ring' && iss.obs) {
-                const circ = api.ds('circle', snap(iss.time));
-                if (circ) {
-                  registerBlk(circ);
-                  circ.drawRedRing = true;
-                  circ.ringColor = '#ef4444';
-                  circ.duration = 1.4;
-                  circ.x = iss.obs.matchedObj.x;
-                  circ.y = iss.obs.matchedObj.y;
-                  circ.width = 0.22;
-                  circ.height = 0.24;
-                  fixedDesc.push(`${fmtTime(iss.time - vStart)} · Added red circle on ${iss.obs.matchedObj.label}`);
-                }
-              }
-              await sleep(140);
-            }
-            api.jr(vStart);
-            api.Et('Edit Agent applied Judging fixes', 'circle-check');
-          } finally {
-            api.gl();
-            api.Cl();
-            cFix.destroy();
-          }
-          return fixedDesc;
-          });
-        }
 
         api.Et(`AI Edit complete: ${appliedBlocks.length} blocks placed`, 'circle-check');
       } finally {
@@ -3036,7 +2916,6 @@
         <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="autoconfig" ${agentConfig.autoconfig ? 'checked' : ''}/>Auto Config</label>
-            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="judging" ${agentConfig.judging ? 'checked' : ''}/>Judging</label>
           </div>
         </div>
 
@@ -3055,28 +2934,6 @@
             </div>
           </div>
           ` : ''}
-        </div>
-
-        <div class="sp-am-sec">
-          <div class="sp-am-row">
-            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="useOpusApi" ${agentConfig.useOpusApi ? 'checked' : ''}/>OpusClip API</label>
-            <span style="font-size:10px;color:#71717a">${agentConfig.useOpusApi ? 'api.opus.pro' : 'Free Local'}</span>
-          </div>
-          ${agentConfig.useOpusApi ? `
-            <input type="password" class="sp-am-inp" data-text="opusApiKey" placeholder="Opus Bearer API key (or set OPUS_API_KEY env)" value="${String(agentConfig.opusApiKey || '').replace(/"/g, '&quot;')}" />
-            <div style="display:flex;gap:5px">
-              <input type="text" class="sp-am-inp" data-text="opusOrgId" placeholder="Org ID (optional)" value="${String(agentConfig.opusOrgId || '').replace(/"/g, '&quot;')}" />
-              <input type="text" class="sp-am-inp" data-text="opusVideoUrl" placeholder="Video URL (blank = upload)" value="${String(agentConfig.opusVideoUrl || '').replace(/"/g, '&quot;')}" />
-            </div>
-          ` : ''}
-        </div>
-
-        <div class="sp-am-sec">
-          <div class="sp-am-row" style="margin-bottom:4px">
-            <span class="sp-am-lbl" style="cursor:default">Editorial Brain</span>
-            <button type="button" class="sp-seg-btn" data-reset-brain style="background:rgba(255,255,255,0.06)">Reset (${aiBrain.runsTrained})</button>
-          </div>
-          <div style="font-size:10px;color:#71717a">Target ${aiBrain.targetCutsPerMin}/min · Hold ≥${aiBrain.minBeatSec}s · Lead -${Math.round((aiBrain.leadAnticipationSec || 0.09) * 1000)}ms</div>
         </div>
 
         <button type="button" class="k-btn primary sm" style="width:100%;justify-content:center" data-run-now>
@@ -3144,11 +3001,6 @@
           saveAgentConfig();
           render();
         });
-      });
-      menu.querySelector('[data-reset-brain]')?.addEventListener('click', () => {
-        aiBrain = { ...DEFAULT_BRAIN, effectWeights: { ...DEFAULT_BRAIN.effectWeights } };
-        saveAiBrain();
-        render();
       });
       menu.querySelector('[data-run-now]')?.addEventListener('click', () => {
         menu.remove();
@@ -3255,7 +3107,7 @@
       btn.id = BTN_ID;
       btn.type = 'button';
       btn.className = 'k-btn primary sm';
-      btn.title = 'Configure & run AI Agents (Viewing, Auto Cut, Editing, Auto Config, Judging)';
+      btn.title = 'Configure & run AI Agents (Viewing, Auto Cut, Editing, Auto Config, Subtitles)';
       btn.innerHTML = `<span class="press-body"><span>AI Edit</span></span>`;
       btn.addEventListener('click', () => toggleAiMenu(btn));
       document.body.appendChild(btn);
