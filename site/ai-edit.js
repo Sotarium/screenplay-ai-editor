@@ -13,15 +13,12 @@
   const CAP_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></svg>`;
 
   const DEFAULT_AGENT_CONFIG = {
-    format: 'shorts',
     viewing: true,
-    viewingSpeed: 1,
     viewingThink: true,
     autocut: true,
     minSilence: 0.75,
     editing: true,
     autoconfig: true,
-    editIntensity: 'balanced',
     redCircles: true,
     judging: false,
     judgeGui: false,
@@ -31,8 +28,6 @@
     opusVideoUrl: '',
     opusBrandTemplate: 'preset-fancy-Karaoke',
     captionWordColor: '#fde047',
-    longFormChapters: true,
-    longFormBrollPrompts: true,
   };
   let agentConfig = { ...DEFAULT_AGENT_CONFIG };
   try {
@@ -42,7 +37,6 @@
       agentConfig.useOpusApi = false;
       agentConfig.judging = false;
       agentConfig.judgeGui = false;
-      if (agentConfig.viewingSpeed === 6) agentConfig.viewingSpeed = 1;
     }
   } catch {}
   const saveAgentConfig = () => {
@@ -1892,7 +1886,10 @@
         proj.lens = { ...(proj.lens || api.cl.defaults), enabled: true, fullAt: 2.3, distortion: 0, aberration: 0, edgeBlur: 0, vignette: 0.11, vignetteSize: 0.68, halation: 0.03, halationSpread: 0.45, centerX: 0, centerY: 0, grid: 0, gridSize: 1 };
         proj.motionBlur = { ...(proj.motionBlur || api.Gd.defaults), shutter: 0, maxPx: 0 };
 
-        const viewSpeed = clamp(Number(agentConfig.viewingSpeed) || 1, 1, 8);
+        const activeFormat = origDur >= 90 ? 'longform' : 'shorts';
+        const isLongForm = activeFormat === 'longform';
+        const activeEditIntensity = isLongForm ? 'clean' : (origDur <= 45 ? 'hyper' : 'balanced');
+        const viewSpeed = clamp(origDur >= 600 ? 5 : origDur >= 240 ? 4 : origDur >= 90 ? 2.5 : 1.5, 1, 6);
         cursors.setMoveSpeed(1);
         const debrief = { setStatus() {}, pushObservation() {}, attachSilences() {}, attachTranscript() {}, setPlan() {}, markApplied() {}, setSummary() {}, refresh() {} };
 
@@ -2147,7 +2144,6 @@
         // =========================================================================
         // 2. AUTO CUT AGENT — cuts 0-talking silent moments on the video track
         // =========================================================================
-        const isLongForm = agentConfig.format === 'longform';
         const editorialProfile = isLongForm
           ? { targetCutsPerMin: 2.8, minBeatSec: 12.0, maxCalmHoldSec: 38.0, captionMaxWords: 7 }
           : { targetCutsPerMin: 6.5, minBeatSec: 6.5, maxCalmHoldSec: 18.0, captionMaxWords: 3 };
@@ -2278,13 +2274,13 @@
         });
 
         // Select ONLY authentic editorial transition beats steered by learned aiBrain grammar (~4-8 moves/min)
-        const learnedProfile = aiBrain.profiles?.[agentConfig.format] || editorialProfile;
+        const learnedProfile = aiBrain.profiles?.[activeFormat] || editorialProfile;
         const brainCadence = clamp(Number(learnedProfile.minBeatSec) || aiBrain.minBeatSec || 6.5, isLongForm ? 9.0 : 4.5, isLongForm ? 20.0 : 12.5);
-        const minCadence = agentConfig.editIntensity === 'hyper' ? Math.max(4.5, brainCadence * 0.75) : agentConfig.editIntensity === 'clean' ? brainCadence * 1.5 : brainCadence;
+        const minCadence = activeEditIntensity === 'hyper' ? Math.max(4.5, brainCadence * 0.75) : activeEditIntensity === 'clean' ? brainCadence * 1.5 : brainCadence;
         const maxHoldBase = Number(learnedProfile.maxCalmHoldSec) || aiBrain.maxCalmHoldSec || 18.0;
         const maxHold = isLongForm
-          ? (agentConfig.editIntensity === 'hyper' ? Math.max(24.0, maxHoldBase * 0.82) : Math.max(28.0, maxHoldBase))
-          : (agentConfig.editIntensity === 'hyper' ? Math.max(14.0, maxHoldBase * 0.8) : agentConfig.editIntensity === 'clean' ? maxHoldBase * 1.35 : Math.max(16.0, maxHoldBase));
+          ? (activeEditIntensity === 'hyper' ? Math.max(24.0, maxHoldBase * 0.82) : Math.max(28.0, maxHoldBase))
+          : (activeEditIntensity === 'hyper' ? Math.max(14.0, maxHoldBase * 0.8) : activeEditIntensity === 'clean' ? maxHoldBase * 1.35 : Math.max(16.0, maxHoldBase));
         const zScale = (aiBrain.zoomDepthScale || 1.0) * (isLongForm ? 0.72 : 1.0);
         const leadAnticipate = aiBrain.leadAnticipationSec || 0.09;
 
@@ -2495,7 +2491,6 @@
           let lastTextT = 4.0;
           let textCount = 0;
           for (const ph of phrases) {
-            if (isLongForm && !agentConfig.longFormChapters) continue;
             if (textCount >= (isLongForm ? 6 : 3) || ph.start < 5.0 || ph.start > dur - 1.8) continue;
             if (!ph.hasEmp || ph.start - lastTextT < (isLongForm ? 42.0 : 18.0)) continue;
             const snippet = ph.text.split(/\s+/).filter((w) => emphasisRe.test(w) || /\d/.test(w)).slice(0, 3).join(' ').toUpperCase();
@@ -2530,7 +2525,7 @@
         }
 
         // Pro Tool D: Exposure / Contrast Pop Accent (adjust clip) on top climax impact peaks (>= 28s apart, max 3)
-        if (typeof api.Hj === 'function' && primaryVideo.comp && agentConfig.editIntensity !== 'clean') {
+        if (typeof api.Hj === 'function' && primaryVideo.comp && activeEditIntensity !== 'clean') {
           const climaxObs = scoredObs
             .filter((s) => s.obs.relT >= 2.5 && s.obs.relT <= dur - 0.8 && s.obs.aWin.isStrongPeak)
             .sort((a, b) => b.score - a.score);
@@ -2580,7 +2575,7 @@
         ops.sort((a, b) => a.t - b.t);
 
         const filteredOps = ops.filter((op) => {
-          if (agentConfig.editIntensity === 'clean' && (op.kind === 'shake' || op.kind === 'adjustPop')) return false;
+          if (activeEditIntensity === 'clean' && (op.kind === 'shake' || op.kind === 'adjustPop')) return false;
           return true;
         });
 
@@ -2600,7 +2595,7 @@
           ...silentSpans.map((s, idx) => ({ id: `cut_${idx}`, time: s.start, label: 'Auto Cut Silence', reason: `${(s.end - s.start).toFixed(1)}s zero-talking gap removed`, preDone: true })),
           ...filteredOps.map((op, idx) => ({ id: `op_${idx}`, time: op.t, ...describeOp(op) })),
         ];
-        if (isLongForm && agentConfig.longFormBrollPrompts) {
+        if (isLongForm) {
           let lastBrollT = -24;
           for (const ph of phrases) {
             if (planEntries.filter((p) => p.id.startsWith('broll_')).length >= 8) break;
@@ -2943,28 +2938,9 @@
         </div>
 
         <div class="sp-am-sec">
-          <div class="sp-am-row" style="margin-bottom:6px">
-            <span class="sp-am-lbl">Format</span>
-            <span style="font-size:10px;color:var(--ui-ink-2,#a1a1aa)">${agentConfig.format === 'longform' ? 'YouTube long-form' : 'Shorts / TikTok'}</span>
-          </div>
-          <div class="sp-seg">
-            <button type="button" class="sp-seg-btn ${agentConfig.format === 'shorts' ? 'active' : ''}" data-format="shorts">Shorts</button>
-            <button type="button" class="sp-seg-btn ${agentConfig.format === 'longform' ? 'active' : ''}" data-format="longform">Long-form</button>
-          </div>
-          ${agentConfig.format === 'longform' ? `
-          <div class="sp-am-row" style="margin-top:8px">
-            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="longFormChapters" ${agentConfig.longFormChapters ? 'checked' : ''}/>Chapter cues</label>
-            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="longFormBrollPrompts" ${agentConfig.longFormBrollPrompts ? 'checked' : ''}/>B-roll cues</label>
-          </div>` : ''}
-        </div>
-
-        <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="viewing" ${agentConfig.viewing ? 'checked' : ''}/>Viewing</label>
             <label class="sp-am-lbl" style="font-size:10.5px;color:var(--ui-ink-2,#a1a1aa)">Think<input type="checkbox" class="sp-sw" data-key="viewingThink" ${agentConfig.viewingThink ? 'checked' : ''}/></label>
-          </div>
-          <div class="sp-seg">
-            ${[1, 1.5, 2, 3, 4, 6].map((sp) => `<button type="button" class="sp-seg-btn ${Number(agentConfig.viewingSpeed) === sp ? 'active' : ''}" data-speed="${sp}">${sp}×</button>`).join('')}
           </div>
         </div>
 
@@ -2977,9 +2953,6 @@
         <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="editing" ${agentConfig.editing ? 'checked' : ''}/>Editing</label>
-          </div>
-          <div class="sp-seg">
-            ${[['clean', 'Clean'], ['balanced', 'Balanced'], ['hyper', 'Tight']].map(([k, lbl]) => `<button type="button" class="sp-seg-btn ${agentConfig.editIntensity === k ? 'active' : ''}" data-int="${k}">${lbl}</button>`).join('')}
           </div>
         </div>
 
@@ -3049,31 +3022,6 @@
         inp.addEventListener('input', () => {
           agentConfig[inp.dataset.text] = inp.value;
           saveAgentConfig();
-        });
-      });
-      menu.querySelectorAll('[data-speed]').forEach((b) => {
-        b.addEventListener('click', () => {
-          agentConfig.viewingSpeed = Number(b.dataset.speed);
-          saveAgentConfig();
-          render();
-        });
-      });
-      menu.querySelectorAll('[data-int]').forEach((b) => {
-        b.addEventListener('click', () => {
-          agentConfig.editIntensity = b.dataset.int;
-          saveAgentConfig();
-          render();
-        });
-      });
-      menu.querySelectorAll('[data-format]').forEach((b) => {
-        b.addEventListener('click', () => {
-          agentConfig.format = b.dataset.format;
-          if (agentConfig.format === 'longform' && selectedCaptionStyle === 'opus_bold') {
-            selectedCaptionStyle = 'longform_clean';
-            try { localStorage.setItem('sp_caption_preset', selectedCaptionStyle); } catch {}
-          }
-          saveAgentConfig();
-          render();
         });
       });
       menu.querySelector('[data-run-now]')?.addEventListener('click', () => {
