@@ -182,8 +182,7 @@
     },
   };
 
-  let selectedCaptionStyle = localStorage.getItem('sp_caption_preset') || 'opus_bold';
-  if (!CAPTION_PRESETS[selectedCaptionStyle]) selectedCaptionStyle = 'opus_bold';
+  let selectedCaptionStyle = localStorage.getItem('sp_caption_preset') === 'none' ? 'none' : 'opus_bold';
   let customCaptionOverride = '';
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -3027,14 +3026,11 @@
         </div>
 
         <div class="sp-am-sec">
-          <div class="sp-am-row" style="margin-bottom:4px">
-            <span class="sp-am-lbl" style="cursor:default">Captions</span>
-            <span style="font-size:10px;color:#71717a">1 line · 3 words</span>
+          <div class="sp-am-row" style="margin-bottom:6px">
+            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-cap-toggle ${selectedCaptionStyle !== 'none' ? 'checked' : ''}/>Captions</label>
           </div>
-          <select class="sp-am-inp" data-cap-style style="margin-top:0">
-            ${Object.values(CAPTION_PRESETS).map((p) => `<option value="${p.id}" ${selectedCaptionStyle === p.id ? 'selected' : ''}>${p.label}</option>`).join('')}
-          </select>
-          <div class="sp-am-row" style="margin-top:7px">
+          ${selectedCaptionStyle !== 'none' ? `
+          <div class="sp-am-row">
             <span style="font-size:10.5px;color:#a1a1aa">Word Color</span>
             <div style="display:flex;align-items:center;gap:4px">
               ${['#fde047', '#4ade80', '#38bdf8', '#f87171', '#c084fc', '#fb923c', '#ffffff'].map((hex) => `
@@ -3043,6 +3039,7 @@
               <input type="color" data-word-color value="${agentConfig.captionWordColor || '#fde047'}" style="width:18px;height:16px;border:none;background:transparent;padding:0;cursor:pointer" title="Custom color" />
             </div>
           </div>
+          ` : ''}
         </div>
 
         <div class="sp-am-sec">
@@ -3072,9 +3069,10 @@
         </button>
       `;
 
-      menu.querySelector('[data-cap-style]')?.addEventListener('change', (e) => {
-        selectedCaptionStyle = e.target.value;
+      menu.querySelector('[data-cap-toggle]')?.addEventListener('change', (e) => {
+        selectedCaptionStyle = e.target.checked ? 'opus_bold' : 'none';
         try { localStorage.setItem('sp_caption_preset', selectedCaptionStyle); } catch {}
+        render();
       });
       const applyWordColor = (col) => {
         agentConfig.captionWordColor = col;
