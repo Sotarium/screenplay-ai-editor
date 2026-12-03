@@ -1456,8 +1456,10 @@
         start: Math.max(0, (vStart + (w.start || 0)) - bStart),
         end: Math.max(0.05, (vStart + (w.end || w.start + 0.35)) - bStart),
       }));
-      proj.actions.push({
-        id: api.ht(),
+      const subAction = typeof api.P0e === 'function'
+        ? api.P0e(track.id, bStart)
+        : { id: api.ht(), kind: 'subtitle', trackId: track.id, start: bStart };
+      Object.assign(subAction, {
         kind: 'subtitle',
         trackId: track.id,
         _aiEdit: true,
