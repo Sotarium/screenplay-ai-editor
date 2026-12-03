@@ -29,6 +29,7 @@
     opusOrgId: '',
     opusVideoUrl: '',
     opusBrandTemplate: 'preset-fancy-Karaoke',
+    captionWordColor: '#fde047',
   };
   let agentConfig = { ...DEFAULT_AGENT_CONFIG };
   try {
@@ -125,50 +126,54 @@
     opus_bold: {
       id: 'opus_bold',
       label: 'Opus Bold Pop',
-      desc: 'All-caps bold punchy text (Yellow pop)',
+      desc: '1-line tall white bold text with active word highlight',
       place: 'bottom',
       look: 'text',
       textColor: '#fde047',
       bubbleColor: '#111113',
       uppercase: true,
-      maxChars: 16,
-      textLook: { font: 'Space Grotesk', size: 64, align: 'center' },
+      maxWords: 3,
+      maxChars: 24,
+      textLook: { font: 'Montserrat, Inter, system-ui, sans-serif', size: 68, align: 'center', weight: 900, singleLine: true, outline: true, baseColor: '#ffffff' },
     },
     hormozi_green: {
       id: 'hormozi_green',
       label: 'Hormozi Neon',
-      desc: 'High-contrast bold green retention captions',
+      desc: '1-line tall white & green highlight captions',
       place: 'bottom',
       look: 'text',
       textColor: '#4ade80',
       bubbleColor: '#09090b',
       uppercase: true,
-      maxChars: 14,
-      textLook: { font: 'Space Grotesk', size: 66, align: 'center' },
+      maxWords: 3,
+      maxChars: 24,
+      textLook: { font: 'Montserrat, Inter, system-ui, sans-serif', size: 68, align: 'center', weight: 900, singleLine: true, outline: true, baseColor: '#ffffff' },
     },
     clean_minimal: {
       id: 'clean_minimal',
       label: 'Clean Minimal',
-      desc: 'Crisp white sans captions, lower third',
+      desc: '1-line crisp white outlined captions',
       place: 'bottom',
       look: 'text',
       textColor: '#ffffff',
       bubbleColor: '#18181b',
       uppercase: false,
-      maxChars: 26,
-      textLook: { font: 'Geist', size: 48, align: 'center' },
+      maxWords: 3,
+      maxChars: 28,
+      textLook: { font: 'Inter, system-ui, sans-serif', size: 54, align: 'center', weight: 800, singleLine: true, outline: true, baseColor: '#ffffff' },
     },
     opus_box: {
       id: 'opus_box',
       label: 'Opus Dark Pill',
-      desc: 'White bold words inside sleek dark box',
+      desc: 'White bold words inside dark pill box (3 words)',
       place: 'bottom',
       look: 'bubble',
       textColor: '#ffffff',
       bubbleColor: '#111113',
       uppercase: true,
-      maxChars: 18,
-      textLook: { font: 'Space Grotesk', size: 52, align: 'center' },
+      maxWords: 3,
+      maxChars: 24,
+      textLook: { font: 'Montserrat, Inter, system-ui, sans-serif', size: 56, align: 'center', weight: 900, singleLine: true, outline: false, baseColor: '#ffffff' },
     },
     none: {
       id: 'none',
@@ -689,8 +694,8 @@
       pulseClick(x, y, color) {
         spawnWaterRipples(x, y, color);
       },
-      setMoveSpeed(mult) {
-        moveBoost = clamp(0.24 + (Math.max(1, mult) - 1) * 0.11, 0.24, 0.72);
+      setMoveSpeed() {
+        moveBoost = 0.22;
       },
       async waitArrival(cursor, tx, ty, minWaitMs = 95, maxWaitMs = 340) {
         if (!cursor) return;
@@ -1369,13 +1374,20 @@
     proj.subtitleTracks = (proj.subtitleTracks || []).filter((t) => !t._aiEdit);
 
     const track = api.k$(preset.place || 'bottom');
+    const chosenWordColor = (agentConfig.captionWordColor || preset.textColor || '#fde047').trim();
     track._aiEdit = true;
     track.name = preset.label;
     track.place = preset.place || 'bottom';
     track.look = preset.look;
-    track.textColor = preset.textColor;
+    track.textColor = chosenWordColor;
     track.bubbleColor = preset.bubbleColor;
-    track.textLook = { ...preset.textLook };
+    track.textLook = {
+      ...preset.textLook,
+      singleLine: true,
+      outline: preset.look === 'text',
+      baseColor: '#ffffff',
+      highlightColor: chosenWordColor,
+    };
 
     let words = wordChunks || [];
     if (overrideText && overrideText.trim()) {
@@ -1390,30 +1402,52 @@
 
     if (!words.length) return 0;
 
-    const formattedWords = words.map((w) => ({
-      ...w,
-      text: preset.uppercase ? String(w.text).toUpperCase() : String(w.text),
-    }));
+    const cleanWords = words
+      .map((w) => ({
+        ...w,
+        text: (preset.uppercase ? String(w.text).toUpperCase() : String(w.text)).trim(),
+      }))
+      .filter((w) => w.text.length > 0);
+    if (!cleanWords.length) return 0;
 
-    const clipProxy = {
-      start: primaryVideo.start,
-      offset: 0,
-      duration: primaryVideo.duration,
-      speed: 1,
-    };
+    // Group strictly into 1-line batches of at most 3 words before starting a new batch
+    const maxWords = preset.maxWords || 3;
+    const batches = [];
+    for (let i = 0; i < cleanWords.length; i += maxWords) {
+      const slice = cleanWords.slice(i, i + maxWords);
+      if (slice.length) batches.push(slice);
+    }
 
-    const blocks = api.E8(clipProxy, formattedWords, preset.maxChars || 18);
-    for (const b of blocks) {
+    const vStart = primaryVideo.start;
+    const vEnd = vStart + primaryVideo.duration;
+    let count = 0;
+    for (let idx = 0; idx < batches.length; idx++) {
+      const slice = batches[idx];
+      const nextSlice = batches[idx + 1];
+      const bStart = Math.max(vStart, vStart + (slice[0].start || 0));
+      const nextT = nextSlice ? (vStart + (nextSlice[0].start || 0)) : (vStart + (slice[slice.length - 1].end || slice[slice.length - 1].start + 0.5) + 1.0);
+      const bEnd = Math.min(vEnd, nextT);
+      if (bEnd - bStart < 0.05) continue;
+
+      const relWords = slice.map((w) => ({
+        text: w.text,
+        start: Math.max(0, (vStart + (w.start || 0)) - bStart),
+        end: Math.max(0.05, (vStart + (w.end || w.start + 0.35)) - bStart),
+      }));
       proj.actions.push({
         id: api.ht(),
         kind: 'subtitle',
         trackId: track.id,
         _aiEdit: true,
         _aiSub: true,
-        ...b,
+        start: bStart,
+        duration: bEnd - bStart,
+        text: relWords.map((w) => w.text).join(' '),
+        words: relWords,
       });
+      count++;
     }
-    return blocks.length;
+    return count;
   }
 
   // Judging Agent Dynamic Evaluation + Real Measured Critique + Tell Edit Agent
@@ -1830,7 +1864,7 @@
         proj.motionBlur = { ...(proj.motionBlur || api.Gd.defaults), shutter: 0, maxPx: 0 };
 
         const viewSpeed = clamp(Number(agentConfig.viewingSpeed) || 1, 1, 8);
-        cursors.setMoveSpeed(viewSpeed);
+        cursors.setMoveSpeed(1);
         const debrief = { setStatus() {}, pushObservation() {}, attachSilences() {}, attachTranscript() {}, setPlan() {}, markApplied() {}, setSummary() {}, refresh() {} };
 
         // Start local audio decode + video loader + real Whisper STT with progress callback!
@@ -1883,7 +1917,8 @@
 
         const stageCanvas = document.querySelector('[data-stage] canvas');
         let lastRenderMs = 0;
-        let lastThinkT = -2;
+        let lastArrowMs = 0;
+        let lastThinkMs = -99999;
         const recentSpots = [];
         const focalZones = (fx, fy) => [
           { x: clamp(fx, 0.28, 0.64), y: clamp(fy, 0.24, 0.44) },
@@ -1893,8 +1928,8 @@
           { x: 0.54, y: 0.48 },
           { x: 0.38, y: 0.44 },
         ];
-        const pruneSpots = (t) => {
-          while (recentSpots.length && t - recentSpots[0].t > 12.0) recentSpots.shift();
+        const pruneSpots = (nowMs) => {
+          while (recentSpots.length && nowMs - recentSpots[0].ms > 14000) recentSpots.shift();
         };
         const minSpotDist = (nx, ny) => {
           let best = 999;
@@ -1906,7 +1941,7 @@
         };
 
         if (agentConfig.viewing && typeof api.vS === 'function' && api.state) {
-          // Stay at crisp 1x (or chosen speed), muting only when playback exceeds 1x!
+          // Video stays at chosen play speed (viewSpeed), while Viewing arrow moves at steady 1x real-time speed!
           if (viewSpeed > 1.1) {
             api.state._aiMute = true;
             api.state.audio = false;
@@ -1940,33 +1975,6 @@
               smoothY = smoothY * 0.45 + frame.subjY * 0.55;
 
               const aWin = inspectAudioWindow(audioInfo, curRelT);
-              const stRect = getStageRect();
-
-              // Follow subject face/gestures & genuine inner motion; NEVER drift onto static background right side
-              pruneSpots(curRelT);
-              const useSalient = frame.motion > 0.04;
-              let gazeX = frame.hasOffCenterObject ? (frame.objX * 0.6 + smoothX * 0.4) : useSalient ? (frame.salientX * 0.45 + smoothX * 0.55) : smoothX;
-              let gazeY = frame.hasOffCenterObject ? (frame.objY * 0.6 + smoothY * 0.4) : useSalient ? (frame.salientY * 0.45 + smoothY * 0.55) : smoothY;
-              gazeX = clamp(gazeX, 0.24, 0.68);
-              gazeY = clamp(gazeY, 0.22, 0.66);
-              if (minSpotDist(gazeX, gazeY) < 0.16) {
-                let bestZone = null;
-                let bestClear = -1;
-                for (const z of focalZones(frame.subjX, frame.subjY)) {
-                  const clear = minSpotDist(z.x, z.y);
-                  if (clear > bestClear) {
-                    bestClear = clear;
-                    bestZone = z;
-                  }
-                }
-                if (bestZone) {
-                  gazeX = clamp(bestZone.x, 0.24, 0.68);
-                  gazeY = clamp(bestZone.y, 0.22, 0.66);
-                }
-              }
-              const vx = stRect.left + gazeX * stRect.width;
-              const vy = stRect.top + gazeY * stRect.height;
-
               const obsRec = {
                 relT: round2(curRelT),
                 subjX: smoothX,
@@ -1984,23 +1992,53 @@
               rawObservations.push(obsRec);
               debrief.pushObservation(obsRec);
 
-              cursors.viewing.setTarget(vx, vy);
-              const isEvent = frame.isCut || aWin.isStrongPeak || (frame.greenObj && aWin.speechBurst) || frame.motion > 0.08;
-              const isNewSpot = minSpotDist(gazeX, gazeY) >= 0.16;
-              const shouldThink = agentConfig.viewingThink && isEvent && isNewSpot && (curRelT - lastThinkT >= 2.8);
-              if (shouldThink) {
-                lastThinkT = curRelT;
-                recentSpots.push({ x: gazeX, y: gazeY, t: curRelT });
-                cursors.rippleClick(vx, vy, '#e85336');
-                cursors.viewing.setLabel('Viewing · Thinking…');
-              } else {
-                cursors.viewing.setLabel(frame.greenObj ? 'Viewing · Object' : `Viewing · ${viewSpeed}× (${fmtTime(curRelT)})`);
+              // Throttle arrow movement & clicks to natural 1x real wall-clock speed regardless of video playback speed!
+              const nowMs = performance.now();
+              if (nowMs - lastArrowMs >= 420) {
+                lastArrowMs = nowMs;
+                const stRect = getStageRect();
+                pruneSpots(nowMs);
+                const useSalient = frame.motion > 0.04;
+                let gazeX = frame.hasOffCenterObject ? (frame.objX * 0.6 + smoothX * 0.4) : useSalient ? (frame.salientX * 0.45 + smoothX * 0.55) : smoothX;
+                let gazeY = frame.hasOffCenterObject ? (frame.objY * 0.6 + smoothY * 0.4) : useSalient ? (frame.salientY * 0.45 + smoothY * 0.55) : smoothY;
+                gazeX = clamp(gazeX, 0.24, 0.68);
+                gazeY = clamp(gazeY, 0.22, 0.66);
+                if (minSpotDist(gazeX, gazeY) < 0.16) {
+                  let bestZone = null;
+                  let bestClear = -1;
+                  for (const z of focalZones(frame.subjX, frame.subjY)) {
+                    const clear = minSpotDist(z.x, z.y);
+                    if (clear > bestClear) {
+                      bestClear = clear;
+                      bestZone = z;
+                    }
+                  }
+                  if (bestZone) {
+                    gazeX = clamp(bestZone.x, 0.24, 0.68);
+                    gazeY = clamp(bestZone.y, 0.22, 0.66);
+                  }
+                }
+                const vx = stRect.left + gazeX * stRect.width;
+                const vy = stRect.top + gazeY * stRect.height;
+                cursors.viewing.setTarget(vx, vy);
+
+                const isEvent = frame.isCut || aWin.isStrongPeak || (frame.greenObj && aWin.speechBurst) || frame.motion > 0.08;
+                const isNewSpot = minSpotDist(gazeX, gazeY) >= 0.16;
+                const shouldThink = agentConfig.viewingThink && isEvent && isNewSpot && (nowMs - lastThinkMs >= 2600);
+                if (shouldThink) {
+                  lastThinkMs = nowMs;
+                  recentSpots.push({ x: gazeX, y: gazeY, ms: nowMs });
+                  cursors.rippleClick(vx, vy, '#e85336');
+                  cursors.viewing.setLabel('Viewing · Thinking…');
+                } else {
+                  cursors.viewing.setLabel(frame.greenObj ? 'Viewing · Object' : `Viewing · 1× Arrow (${viewSpeed}× Vid)`);
+                }
               }
 
-              const nowMs = performance.now();
-              if (nowMs - lastRenderMs > 380) {
+              const nowMs2 = performance.now();
+              if (nowMs2 - lastRenderMs > 380) {
                 debrief.setStatus(`Viewing ${viewSpeed}× (${fmtTime(curRelT)})`);
-                lastRenderMs = nowMs;
+                lastRenderMs = nowMs2;
               }
               stepIdx++;
             }
@@ -2084,7 +2122,7 @@
           const ac0 = getTimelinePoint(winId, vStart, origDur, vStart + silentSpans[0].start, 'video');
           cursors.autocut.snapTo(ac0.x, ac0.y);
           cursors.autocut.show();
-          const cutWait = Math.max(70, Math.round(145 / Math.sqrt(viewSpeed)));
+          const cutWait = 135;
 
           for (let i = 0; i < silentSpans.length; i++) {
             if (activeRunCancelled) break;
@@ -2533,7 +2571,7 @@
         debrief.setStatus(agentConfig.editing ? 'Edit Plan Ready · Editing…' : 'Edit Plan Ready');
 
         const inspPt = getInspectorPoint();
-        const opWait = Math.max(50, Math.round(105 / Math.sqrt(viewSpeed)));
+        const opWait = 105;
         const runConfigHandoff = async (label) => {
           if (!agentConfig.autoconfig) return;
           cursors.editing.setLabel('Editing · Wait');
@@ -2733,7 +2771,7 @@
           const j0 = getTimelinePoint(winId, vStart, dur, vStart, 'camera');
           cursors.judging.snapTo(j0.x, j0.y);
           cursors.judging.show();
-          const jWait = Math.max(70, Math.round(145 / Math.sqrt(viewSpeed)));
+          const jWait = 140;
 
           const blocksToJudge = [...appliedBlocks].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
           for (const blk of blocksToJudge) {
@@ -2991,10 +3029,20 @@
         <div class="sp-am-sec">
           <div class="sp-am-row" style="margin-bottom:4px">
             <span class="sp-am-lbl" style="cursor:default">Captions</span>
+            <span style="font-size:10px;color:#71717a">1 line · 3 words</span>
           </div>
           <select class="sp-am-inp" data-cap-style style="margin-top:0">
             ${Object.values(CAPTION_PRESETS).map((p) => `<option value="${p.id}" ${selectedCaptionStyle === p.id ? 'selected' : ''}>${p.label}</option>`).join('')}
           </select>
+          <div class="sp-am-row" style="margin-top:7px">
+            <span style="font-size:10.5px;color:#a1a1aa">Word Color</span>
+            <div style="display:flex;align-items:center;gap:4px">
+              ${['#fde047', '#4ade80', '#38bdf8', '#f87171', '#c084fc', '#fb923c', '#ffffff'].map((hex) => `
+                <button type="button" data-word-swatch="${hex}" title="${hex}" style="width:14px;height:14px;border-radius:4px;border:${(agentConfig.captionWordColor || '#fde047').toLowerCase() === hex ? '2px solid #ffffff' : '1px solid rgba(255,255,255,0.2)'};background:${hex};cursor:pointer;padding:0"></button>
+              `).join('')}
+              <input type="color" data-word-color value="${agentConfig.captionWordColor || '#fde047'}" style="width:18px;height:16px;border:none;background:transparent;padding:0;cursor:pointer" title="Custom color" />
+            </div>
+          </div>
         </div>
 
         <div class="sp-am-sec">
@@ -3027,6 +3075,27 @@
       menu.querySelector('[data-cap-style]')?.addEventListener('change', (e) => {
         selectedCaptionStyle = e.target.value;
         try { localStorage.setItem('sp_caption_preset', selectedCaptionStyle); } catch {}
+      });
+      const applyWordColor = (col) => {
+        agentConfig.captionWordColor = col;
+        saveAgentConfig();
+        const tracks = window.__spAi?.project?.subtitleTracks || [];
+        for (const tr of tracks) {
+          if (tr._aiEdit || tr.look === 'text') {
+            tr.textColor = col;
+            tr.textLook = { ...(tr.textLook || {}), singleLine: true, outline: true, baseColor: '#ffffff', highlightColor: col };
+          }
+        }
+        window.__spAi?.Cl?.();
+      };
+      menu.querySelectorAll('[data-word-swatch]').forEach((sw) => {
+        sw.addEventListener('click', () => {
+          applyWordColor(sw.dataset.wordSwatch);
+          render();
+        });
+      });
+      menu.querySelector('[data-word-color]')?.addEventListener('input', (e) => {
+        applyWordColor(e.target.value);
       });
 
       menu.querySelectorAll('input[data-key]').forEach((inp) => {
