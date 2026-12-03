@@ -2125,15 +2125,19 @@
 
         // Wait cleanly for Whisper STT words so all phrases, Opus captions & contextual edits use REAL speech!
         debrief.setStatus('Transcribing Speech…');
-        const sttResult = await Promise.race([sttPromise, sleep(45000).then(() => null)]);
+        const sttResult = await Promise.race([sttPromise, sleep(Math.min(180000, Math.max(45000, origDur * 500))).then(() => null)]);
         let wordChunks = [];
-        const rawWords = Array.isArray(sttResult) ? sttResult : (sttResult && Array.isArray(sttResult.chunks) ? sttResult.chunks : []);
-        if (rawWords.length) {
-          wordChunks = rawWords
+        const rawWords = Array.isArray(sttResult)
+          ? sttResult
+          : (sttResult?.chunks || sttResult?.segments || sttResult?.words || sttResult?.result?.chunks || sttResult?.result?.segments || sttResult?.data?.chunks || []);
+        if (Array.isArray(rawWords) && rawWords.length) {
+          const flattenedWords = rawWords.flatMap((ch) => Array.isArray(ch?.words) ? ch.words : [ch]);
+          wordChunks = flattenedWords
             .map((ch) => {
-              const txt = (ch.text || '').trim();
-              const s = typeof ch.start === 'number' ? ch.start : (Array.isArray(ch.timestamp) ? Number(ch.timestamp[0]) || 0 : 0);
-              const e = typeof ch.end === 'number' ? ch.end : (Array.isArray(ch.timestamp) ? Number(ch.timestamp[1]) || s + 0.35 : s + 0.35);
+              const txt = String(ch?.text ?? ch?.word ?? '').trim();
+              const ts = Array.isArray(ch?.timestamp) ? ch.timestamp : null;
+              const s = typeof ch?.start === 'number' ? ch.start : (typeof ch?.start_time === 'number' ? ch.start_time : (ts ? Number(ts[0]) || 0 : 0));
+              const e = typeof ch?.end === 'number' ? ch.end : (typeof ch?.end_time === 'number' ? ch.end_time : (ts ? Number(ts[1]) || s + 0.35 : s + 0.35));
               return { text: txt, start: s, end: Math.max(s + 0.08, e) };
             })
             .filter((w) => w.text.length > 0);
@@ -2306,6 +2310,22 @@
           const reqGap = item.obs.matchedObj ? 4.0 : item.obs.isCut ? 3.5 : item.score >= 1.15 ? minCadence * 0.85 : minCadence;
           if (t - prevT >= reqGap) picked.push(item);
         }
+
+        // Never leave a long raw recording with only the opening zoom when signal confidence is low.
+        // Use calm, evenly spaced reframes as a safe editorial baseline; stronger observations still win above.
+        const fallbackStep = isLongForm ? 28.0 : 8.0;
+        for (let target = fallbackStep; target < dur - 1.5; target += fallbackStep) {
+          if (picked.some((p) => Math.abs(p.obs.relT - target) < Math.max(5.0, minCadence * 0.55))) continue;
+          const fallback = scoredObs.reduce((best, item) => {
+            if (!best || Math.abs(item.obs.relT - target) < Math.abs(best.obs.relT - target)) return item;
+            return best;
+          }, null);
+          if (fallback) {
+            fallback.isCalmReframe = true;
+            picked.push(fallback);
+          }
+        }
+        picked.sort((a, b) => a.obs.relT - b.obs.relT);
 
         // Only add sparse breath reframes inside long dead stretches (>= maxHold, stepped sequentially with NO recursive 4s splits)
         const baseAnchors = [0, ...picked.map((p) => p.obs.relT), dur];
@@ -2934,7 +2954,7 @@
       menu.innerHTML = `
         <div class="sp-am-hdr">
           <span>Agents</span>
-          <span>Pipeline</span>
+          <span></span>
         </div>
 
         <div class="sp-am-sec">
