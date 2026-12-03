@@ -106,6 +106,26 @@
       ],
       items: [],
     },
+    // Claude-style 3D prompt method from the supplied tracked-text,
+    // environment, and advanced-tracking prompt workflow.
+    threeDPrompting: {
+      enabled: true,
+      source: 'https://www.youtube.com/watch?v=vPSpDpBTQAk',
+      document: 'https://docs.google.com/document/d/1dyMUzz6jq8IUZDBKC9axekP1PphwcsdcOHbEsuRcLp8/edit?tab=t.0',
+      templates: ['trackedText', 'environment', 'basicTracking', 'advancedTracking', 'moneyWarehouse', 'domeForest', 'bunker'],
+      editableFields: ['task', 'footage', 'reference', 'subject', 'text', 'placement', 'material', 'size', 'animation', 'quality', 'output'],
+      fixedPipeline: ['inspectInputs', 'solveCamera', 'segmentSubjectWhenNeeded', 'buildGeometry', 'matchLightingAndShadows', 'stageRender', 'validateFrames', 'finalRender', 'reportChanges'],
+      guardrails: [
+        'Keep an EDIT section for creative variables and a DO NOT EDIT section for execution logic.',
+        'Create or request a visual reference and approve a stage render before an expensive final render.',
+        'Solve the camera before attaching geometry; re-run a failed track with looser thresholds and report it.',
+        'Use segmentation when 3D graphics must pass behind or in front of a moving subject.',
+        'Match lighting, shutter/motion blur, scale, contact shadows, and perspective to the footage.',
+        'Validate representative frames and geometry contact before exporting a full clip.',
+        'If Blender, a GPU, or a 3D renderer is unavailable, return a structured prompt and plan cue; never claim the render completed.',
+      ],
+      fallback: 'structured-plan-cue',
+    },
     lastEditMetrics: null,
   };
   let aiBrain = { ...DEFAULT_BRAIN, effectWeights: { ...DEFAULT_BRAIN.effectWeights } };
@@ -122,6 +142,7 @@
         profiles: { ...DEFAULT_BRAIN.profiles, ...(sb.profiles || {}) },
         motionDesign: { ...DEFAULT_BRAIN.motionDesign, ...(sb.motionDesign || {}), techniques: { ...DEFAULT_BRAIN.motionDesign.techniques, ...(sb.motionDesign?.techniques || {}) } },
         assetCatalog: { ...DEFAULT_BRAIN.assetCatalog, ...(sb.assetCatalog || {}), sources: sb.assetCatalog?.sources || DEFAULT_BRAIN.assetCatalog.sources, items: Array.isArray(sb.assetCatalog?.items) ? sb.assetCatalog.items : [] },
+        threeDPrompting: { ...DEFAULT_BRAIN.threeDPrompting, ...(sb.threeDPrompting || {}), templates: sb.threeDPrompting?.templates || DEFAULT_BRAIN.threeDPrompting.templates, fixedPipeline: sb.threeDPrompting?.fixedPipeline || DEFAULT_BRAIN.threeDPrompting.fixedPipeline, guardrails: sb.threeDPrompting?.guardrails || DEFAULT_BRAIN.threeDPrompting.guardrails },
       };
     }
   } catch {}
@@ -144,6 +165,32 @@
     const source = (aiBrain.assetCatalog?.sources || []).find((src) => src.access !== 'unavailable' && intent.groups.some((g) => (src.groups || []).includes(g)));
     return source ? { sourceId: source.id, sourceLabel: source.label, intent } : { sourceId: null, sourceLabel: 'No catalog match', intent };
   }
+
+  function build3DPrompt(spec = {}) {
+    const d = aiBrain.threeDPrompting || DEFAULT_BRAIN.threeDPrompting;
+    const type = String(spec.template || spec.task || 'trackedText').replace(/\s+/g, '').toLowerCase();
+    const template = d.templates.find((t) => t.toLowerCase() === type) || 'trackedText';
+    const get = (key, fallback) => String(spec[key] ?? fallback);
+    const edit = {
+      task: get('task', template), footage: get('footage', 'attached raw footage'), reference: get('reference', 'generate or attach a visual reference frame'),
+      subject: get('subject', 'the primary subject'), text: get('text', 'EDIT TEXT'), placement: get('placement', 'match the perspective and available negative space'),
+      material: get('material', 'match the footage lighting and palette'), size: get('size', 'proportional to the tracked subject'), animation: get('animation', 'subtle ease-in/ease-out with motion blur'),
+      quality: get('quality', 'stage render first, then final at source resolution'), output: get('output', 'rendered video plus a short change report'),
+    };
+    const pipeline = d.fixedPipeline.map((step, i) => `${i + 1}. ${step}`).join('\n');
+    return [
+      `3D PROMPT METHOD · ${template}`,
+      '*** EDIT THIS SECTION ***',
+      ...Object.entries(edit).map(([k, v]) => `${k}: ${v}`),
+      '*** DO NOT EDIT BELOW ***',
+      'Operate as a careful 3D editor. Do not skip validation or claim work that was not completed.',
+      `Required pipeline:\n${pipeline}`,
+      'Validation contract: show representative stage frames, check camera lock, subject occlusion/segmentation, contact with the ground or tracked surface, lighting direction, shadows, scale, motion blur, and title-safe composition.',
+      'Iteration contract: state what changed from the reference; if tracking fails, retry with a looser threshold and report the affected frames; if local compute is insufficient, request a cloud GPU/Blender handoff.',
+      'Deliverables: structured scene plan, stage-render checkpoint, final render only after validation, and a concise change/resource report.',
+    ].join('\n');
+  }
+  window.__spBuild3DPrompt = build3DPrompt;
 
   function trainAiBrain(signal, metrics = null) {
     aiBrain.runsTrained = (aiBrain.runsTrained || 0) + 1;
@@ -2717,6 +2764,20 @@
           });
         }
         planEntries.push(...motionCues);
+
+        const threeDSignals = phrases.filter((ph) => /\b(3d|three[- ]?d|blender|tracked|tracking|environment|floating|extruded|scene|mask|segmentation)\b/i.test(ph.text || ''));
+        if (threeDSignals.length > 0 && aiBrain.threeDPrompting?.enabled) {
+          const first3D = threeDSignals[0];
+          const template = /\b(tracked|tracking|mask|segmentation)\b/i.test(first3D.text || '') ? 'advancedTracking' : /\b(environment|scene)\b/i.test(first3D.text || '') ? 'environment' : 'trackedText';
+          planEntries.push({
+            id: `3d_method_${Math.round(first3D.start * 10)}`,
+            time: vStart + first3D.start,
+            label: `3D prompt method · ${template}`,
+            reason: 'Claude-style staged 3D plan: visual reference, camera solve, geometry, validation, then render',
+            prompt: build3DPrompt({ template, footage: 'the current source clip', subject: first3D.text }),
+            preDone: false,
+          });
+        }
 
         const captionStyleForRun = isLongForm && selectedCaptionStyle === 'opus_bold' ? 'longform_clean' : selectedCaptionStyle;
         if (captionStyleForRun !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
