@@ -4,6 +4,9 @@
   "redirects": [
     {
       "source": "/",
+      "missing": [
+        { "type": "query", "key": "app" }
+      ],
       "destination": "/?app",
       "permanent": false
     }
