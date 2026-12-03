@@ -1316,7 +1316,18 @@
         }
       }
 
-      return { bins, fluxes, binSec, p20, median, p75, p90, maxRms, silentSpans };
+      return {
+        bins,
+        fluxes,
+        binSec,
+        p20,
+        median,
+        p75,
+        p90,
+        maxRms,
+        silentSpans,
+        hasAudio: decoded.numberOfChannels > 0 && decoded.duration > 0,
+      };
     } catch {
       return null;
     } finally {
@@ -1387,18 +1398,18 @@
       v.muted = true;
       v.playsInline = true;
       v.preload = 'auto';
-      // Keep analysis playback out of the editor's render tree.  A detached
-      // video can be throttled by the browser; a tiny off-screen element keeps
-      // play() reliable without painting a second visible preview.
+      // Keep analysis completely outside the editor's render/media tree.  It is
+      // intentionally never played: Viewing seeks this small decoder to one
+      // sample at a time, so it cannot compete with the visible preview or
+      // fight its own currentTime updates.
       v.setAttribute('aria-hidden', 'true');
-      v.style.cssText = 'position:fixed;left:-10000px;top:-10000px;width:2px;height:2px;opacity:0;pointer-events:none;';
-      document.body.appendChild(v);
       v.src = assetUrl;
+      v.load();
       const done = (ok) => {
         if (!ok) v.remove();
         resolve(ok ? v : null);
       };
-      const timer = setTimeout(() => done(v.readyState >= 2), 2000);
+      const timer = setTimeout(() => done(v.readyState >= 2), 15000);
       v.onloadeddata = () => { clearTimeout(timer); done(true); };
       v.onerror = () => { clearTimeout(timer); done(false); };
     });
@@ -2285,8 +2296,10 @@
           const analyzerOffset = Math.max(0, primaryVideo.clipOffset || 0);
           analyzerVideo.currentTime = Math.min(analyzerOffset, Math.max(0, (analyzerVideo.duration || analyzerOffset) - 0.05));
           analyzerVideo.playbackRate = viewSpeed;
-          const analyzerPlayPromise = analyzerVideo.play();
-          if (analyzerPlayPromise?.catch) analyzerPlayPromise.catch(() => {});
+          // Do not call play() here. sampleSpatialFrame seeks this same
+          // decoder for each editorial sample; playing while seeking caused
+          // intermittent load failures and left the visible preview stalled.
+          analyzerVideo.pause();
           api.jr(vStart);
           scrollTimelineToTime(vStart);
 
@@ -2310,7 +2323,7 @@
             }
 
             // Stop cleanly on loop wrap-around or reaching video end
-            if ((prevRelT > 0.6 && curRelT < prevRelT - 0.5) || curRelT >= origDur - 0.08 || analyzerVideo.ended) {
+            if ((prevRelT > 0.6 && curRelT < prevRelT - 0.5) || curRelT >= origDur - 0.08) {
               if (curRelT >= origDur - 0.35 || prevRelT >= origDur * 0.75) break;
             }
             prevRelT = Math.max(prevRelT, curRelT);
@@ -2396,7 +2409,6 @@
             // sufficient for editorial decisions and much gentler on laptops.
             await sleep(75);
           }
-          analyzerVideo.pause();
           restoreUserPlayback();
         } else {
           // Fast silent background scan across entire video duration when Viewing animation is off
@@ -2939,11 +2951,11 @@
         const sfxHits = [];
         const sfxGap = isLongForm ? 14.0 : 6.0;
         const maxSfx = isLongForm ? Math.min(6, Math.max(1, Math.floor(dur / 24))) : Math.min(10, Math.max(2, Math.floor(dur / 8)));
-        const sfxCandidates = scoredObs
+        const sfxCandidates = audioInfo?.hasAudio ? scoredObs
           .filter((s) => s.obs.relT >= 0.45 && s.obs.relT <= dur - 0.25)
           .map((s) => ({ ...s, worth: (s.obs.matchedObj ? 0.52 : 0) + (s.obs.isCut ? 0.38 : 0) + (s.obs.aWin.isStrongPeak ? 0.34 : s.obs.aWin.isPeak ? 0.16 : 0) + clamp(s.obs.motion * 2.2, 0, 0.18) + (s.isEmpWord ? 0.12 : 0) }))
           .filter((s) => s.worth >= 0.42)
-          .sort((a, b) => b.worth - a.worth);
+          .sort((a, b) => b.worth - a.worth) : [];
         for (const hit of sfxCandidates) {
           if (sfxHits.length >= maxSfx || sfxHits.some((t) => Math.abs(t - hit.obs.relT) < sfxGap)) continue;
           const kind = hit.obs.isCut || hit.obs.aWin.isStrongPeak ? 'whoosh' : hit.obs.matchedObj ? 'click' : 'pop';
@@ -3355,6 +3367,11 @@
       api.Et(`AI Edit failed: ${err?.message || err}`, 'circle-alert');
     } finally {
       restoreUserPlayback();
+      // AI Edit owns the preview only for the duration of the run. Always
+      // cancel any pending playback gate/frame and leave the visible player
+      // at a clean, playable position, including when STT or Viewing fails.
+      try { if (typeof api.Rn === 'function') api.Rn(); } catch {}
+      try { if (typeof api.jr === 'function') api.jr(vStart); } catch {}
       if (analyzerVideo) {
         analyzerVideo.removeAttribute('src');
         analyzerVideo.load();
