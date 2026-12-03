@@ -1430,11 +1430,25 @@
       if (stageCanvas && stageCanvas.width > 0 && stageCanvas.height > 0) {
         ctx.drawImage(stageCanvas, 0, 0, W, H);
       } else {
-        videoEl.currentTime = clamp(seekT, 0, Math.max(0, (videoEl.duration || 10) - 0.04));
-        await Promise.race([
-          new Promise((res) => { videoEl.onseeked = res; }),
-          sleep(65),
-        ]);
+        const target = clamp(seekT, 0, Math.max(0, (videoEl.duration || 10) - 0.04));
+        if (!Number.isFinite(videoEl.currentTime) || Math.abs(videoEl.currentTime - target) > 0.035) {
+          await new Promise((resolve) => {
+            let finished = false;
+            let timer;
+            const finish = () => {
+              if (finished) return;
+              finished = true;
+              clearTimeout(timer);
+              videoEl.removeEventListener('seeked', finish);
+              videoEl.removeEventListener('error', finish);
+              resolve();
+            };
+            timer = setTimeout(finish, 90);
+            videoEl.addEventListener('seeked', finish, { once: true });
+            videoEl.addEventListener('error', finish, { once: true });
+            try { videoEl.currentTime = target; } catch { finish(); }
+          });
+        }
         ctx.drawImage(videoEl, 0, 0, W, H);
       }
       const img = ctx.getImageData(0, 0, W, H).data;
@@ -2305,7 +2319,10 @@
 
           let prevRelT = -1;
           let lastSampleRelT = -1;
-          const minSampleStep = clamp(0.42 * Math.max(1, viewSpeed * 0.22), 0.42, 0.72);
+          // Detached-decoder seeks are substantially more expensive than
+          // reading the live preview. Keep long videos from monopolizing the
+          // renderer while still sampling enough editorial beats.
+          const minSampleStep = clamp(0.78 * Math.max(1, viewSpeed * 0.18), 0.78, 1.15);
           const safetyDeadline = performance.now() + ((origDur / viewSpeed) * 1000) + 4500;
           const analysisStartedMs = performance.now();
           let lastTimelineScrollMs = 0;
