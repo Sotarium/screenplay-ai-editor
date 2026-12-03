@@ -955,6 +955,43 @@
     return { x: rr.left + 80 + frac * Math.max(150, rr.width - 160), y, rulerY };
   }
 
+  function renderCutTimelineMarkers(cuts = [], vStart = 0, originalDuration = 0, postCutDuration = 0, mapTime = (t) => t) {
+    const tlScroll = document.querySelector('[data-timeline-scroll]');
+    if (!tlScroll || !window.__spAxis || typeof window.__spAxis.xOf !== 'function') return;
+    tlScroll.querySelector('[data-sp-ai-cut-marker-layer]')?.remove();
+    if (!cuts.length) return;
+    if (getComputedStyle(tlScroll).position === 'static') tlScroll.style.position = 'relative';
+    const tr = tlScroll.getBoundingClientRect();
+    const layer = document.createElement('div');
+    layer.dataset.spAiCutMarkerLayer = 'true';
+    layer.style.cssText = `position:absolute;left:0;top:0;width:${Math.max(tlScroll.scrollWidth, tlScroll.clientWidth)}px;height:${Math.max(tlScroll.scrollHeight, tlScroll.clientHeight)}px;pointer-events:none;z-index:28;`;
+
+    const axisStart = window.__spAxis.xOf(vStart);
+    const axisEnd = window.__spAxis.xOf(vStart + Math.max(0.1, postCutDuration));
+    const contentWidth = Math.max(180, axisEnd - axisStart);
+    const videoPoint = getTimelinePoint(null, vStart, postCutDuration || originalDuration, vStart, 'video');
+    const markerTop = videoPoint ? Math.max(4, videoPoint.y - tr.top + (tlScroll.scrollTop || 0) - 9) : Math.max(4, tlScroll.clientHeight * 0.5);
+
+    for (const cut of cuts) {
+      const cutDur = Math.max(0.05, (cut.end || 0) - (cut.start || 0));
+      const before = mapTime(Math.max(0, (cut.start || 0) - 0.06));
+      const after = mapTime((cut.end || 0) + 0.06);
+      const mapped = before ?? after ?? 0;
+      const x = window.__spAxis.xOf(vStart + clamp(mapped, 0, postCutDuration || originalDuration));
+      if (!Number.isFinite(x)) continue;
+
+      const isShort = cutDur < 0.9;
+      const width = isShort ? 18 : clamp((cutDur / Math.max(0.1, originalDuration)) * contentWidth, 24, Math.max(28, contentWidth * 0.34));
+      const height = isShort ? 18 : 20;
+      const marker = document.createElement('div');
+      marker.dataset.spAiCutMarker = 'true';
+      marker.title = `Cut removed · ${cutDur.toFixed(1)}s`;
+      marker.style.cssText = `position:absolute;left:${Math.round(x - (isShort ? width * 0.5 : 0))}px;top:${Math.round(markerTop)}px;width:${Math.round(width)}px;height:${height}px;border-radius:7px;background:#ef4444;border:1px solid #fecaca;box-shadow:0 0 0 1px rgba(127,29,29,.45),0 2px 8px rgba(239,68,68,.42);opacity:.96;`;
+      layer.appendChild(marker);
+    }
+    tlScroll.appendChild(layer);
+  }
+
   function findTimelineVideos(api) {
     const proj = api.project;
     const media = api.media || {};
@@ -2293,6 +2330,11 @@
           const cutRes = applyAutoCutSilence(api, primaryVideo, silentSpans);
           timeMap = cutRes.mapTime;
           cursors.autocut.hide();
+          if (cutRes.cutsRemoved > 0) {
+            // Red rounded markers show exactly where the Cutting Agent removed material.
+            // Short cuts are squares; longer removals grow into timeline rectangles.
+            requestAnimationFrame(() => renderCutTimelineMarkers(silentSpans, vStart, origDur, cutRes.newDuration, timeMap));
+          }
         }
 
         const dur = primaryVideo.duration;
