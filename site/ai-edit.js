@@ -13,6 +13,7 @@
   const CAP_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></svg>`;
 
   const DEFAULT_AGENT_CONFIG = {
+    format: 'shorts',
     viewing: true,
     viewingSpeed: 1,
     viewingThink: true,
@@ -30,6 +31,8 @@
     opusVideoUrl: '',
     opusBrandTemplate: 'preset-fancy-Karaoke',
     captionWordColor: '#fde047',
+    longFormChapters: true,
+    longFormBrollPrompts: true,
   };
   let agentConfig = { ...DEFAULT_AGENT_CONFIG };
   try {
@@ -55,6 +58,10 @@
     leadAnticipationSec: 0.09,
     minBeatSec: 6.5,
     maxCalmHoldSec: 18.0,
+    profiles: {
+      shorts: { targetCutsPerMin: 6.5, minBeatSec: 6.5, maxCalmHoldSec: 18.0, captionMaxWords: 3 },
+      longform: { targetCutsPerMin: 2.8, minBeatSec: 12.0, maxCalmHoldSec: 38.0, captionMaxWords: 7 },
+    },
     effectWeights: {
       panShift: 1.24,
       reframe: 0.92,
@@ -78,6 +85,7 @@
         maxCalmHoldSec: clamp(Number(sb.maxCalmHoldSec) || DEFAULT_BRAIN.maxCalmHoldSec, 14.0, 26.0),
         targetCutsPerMin: clamp(Number(sb.targetCutsPerMin) || DEFAULT_BRAIN.targetCutsPerMin, 4.5, 11.0),
         effectWeights: { ...DEFAULT_BRAIN.effectWeights, ...(sb.effectWeights || {}) },
+        profiles: { ...DEFAULT_BRAIN.profiles, ...(sb.profiles || {}) },
       };
     }
   } catch {}
@@ -162,6 +170,19 @@
       maxChars: 28,
       textLook: { font: 'Inter, system-ui, sans-serif', size: 54, align: 'center', weight: 800, singleLine: true, outline: true, baseColor: '#ffffff' },
     },
+    longform_clean: {
+      id: 'longform_clean',
+      label: 'Long-form Clean',
+      desc: 'Short phrase captions for YouTube chapters, not every word',
+      place: 'bottom',
+      look: 'text',
+      textColor: '#38bdf8',
+      bubbleColor: '#111113',
+      uppercase: false,
+      maxWords: 7,
+      maxChars: 52,
+      textLook: { font: 'Inter, system-ui, sans-serif', size: 46, align: 'center', weight: 750, singleLine: true, outline: true, baseColor: '#ffffff' },
+    },
     opus_box: {
       id: 'opus_box',
       label: 'Opus Dark Pill',
@@ -182,7 +203,10 @@
     },
   };
 
-  let selectedCaptionStyle = localStorage.getItem('sp_caption_preset') === 'none' ? 'none' : 'opus_bold';
+  const storedCaptionStyle = localStorage.getItem('sp_caption_preset');
+  let selectedCaptionStyle = ['none', 'opus_bold', 'hormozi_green', 'clean_minimal', 'longform_clean', 'opus_box'].includes(storedCaptionStyle)
+    ? storedCaptionStyle
+    : 'opus_bold';
   let customCaptionOverride = '';
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2115,7 +2139,13 @@
         // =========================================================================
         // 2. AUTO CUT AGENT — cuts 0-talking silent moments on the video track
         // =========================================================================
-        const silentSpans = agentConfig.autocut ? (audioInfo?.silentSpans || []) : [];
+        const isLongForm = agentConfig.format === 'longform';
+        const editorialProfile = isLongForm
+          ? { targetCutsPerMin: 2.8, minBeatSec: 12.0, maxCalmHoldSec: 38.0, captionMaxWords: 7 }
+          : { targetCutsPerMin: 6.5, minBeatSec: 6.5, maxCalmHoldSec: 18.0, captionMaxWords: 3 };
+        const silentSpans = agentConfig.autocut
+          ? (audioInfo?.silentSpans || []).filter((s) => !isLongForm || (s.end - s.start) >= 1.1)
+          : [];
         let timeMap = (t) => t;
         if (silentSpans.length > 0) {
           const ac0 = getTimelinePoint(winId, vStart, origDur, vStart + silentSpans[0].start, 'video');
@@ -2242,17 +2272,21 @@
         });
 
         // Select ONLY authentic editorial transition beats steered by learned aiBrain grammar (~4-8 moves/min)
-        const brainCadence = clamp(aiBrain.minBeatSec || 6.5, 4.5, 12.5);
+        const learnedProfile = aiBrain.profiles?.[agentConfig.format] || editorialProfile;
+        const brainCadence = clamp(Number(learnedProfile.minBeatSec) || aiBrain.minBeatSec || 6.5, isLongForm ? 9.0 : 4.5, isLongForm ? 20.0 : 12.5);
         const minCadence = agentConfig.editIntensity === 'hyper' ? Math.max(4.5, brainCadence * 0.75) : agentConfig.editIntensity === 'clean' ? brainCadence * 1.5 : brainCadence;
-        const maxHold = agentConfig.editIntensity === 'hyper' ? Math.max(14.0, aiBrain.maxCalmHoldSec * 0.8) : agentConfig.editIntensity === 'clean' ? aiBrain.maxCalmHoldSec * 1.35 : Math.max(16.0, aiBrain.maxCalmHoldSec || 18.0);
-        const zScale = aiBrain.zoomDepthScale || 1.0;
+        const maxHoldBase = Number(learnedProfile.maxCalmHoldSec) || aiBrain.maxCalmHoldSec || 18.0;
+        const maxHold = isLongForm
+          ? (agentConfig.editIntensity === 'hyper' ? Math.max(24.0, maxHoldBase * 0.82) : Math.max(28.0, maxHoldBase))
+          : (agentConfig.editIntensity === 'hyper' ? Math.max(14.0, maxHoldBase * 0.8) : agentConfig.editIntensity === 'clean' ? maxHoldBase * 1.35 : Math.max(16.0, maxHoldBase));
+        const zScale = (aiBrain.zoomDepthScale || 1.0) * (isLongForm ? 0.72 : 1.0);
         const leadAnticipate = aiBrain.leadAnticipationSec || 0.09;
 
         // If transcript phrases exist, map each observation to whether it sits cleanly at a phrase/sentence onset!
         const candidates = scoredObs
           .filter((s) => {
             if (s.obs.relT < 1.2 || s.obs.relT > dur - 0.8) return false;
-            if (s.obs.matchedObj || s.obs.isCut) return true;
+          if (s.obs.matchedObj || s.obs.isCut) return true;
             if (phrases.length > 0) {
               const atPhraseEdge = phrases.some((p) => Math.abs(p.start - s.obs.relT) <= 0.38);
               return (atPhraseEdge && s.score >= 0.55) || (s.isEmpWord && s.score >= 0.88) || s.obs.aWin.isStrongPeak && s.score >= 0.96;
@@ -2455,8 +2489,9 @@
           let lastTextT = 4.0;
           let textCount = 0;
           for (const ph of phrases) {
-            if (textCount >= 3 || ph.start < 5.0 || ph.start > dur - 1.8) continue;
-            if (!ph.hasEmp || ph.start - lastTextT < 18.0) continue;
+            if (isLongForm && !agentConfig.longFormChapters) continue;
+            if (textCount >= (isLongForm ? 6 : 3) || ph.start < 5.0 || ph.start > dur - 1.8) continue;
+            if (!ph.hasEmp || ph.start - lastTextT < (isLongForm ? 42.0 : 18.0)) continue;
             const snippet = ph.text.split(/\s+/).filter((w) => emphasisRe.test(w) || /\d/.test(w)).slice(0, 3).join(' ').toUpperCase();
             if (snippet.length >= 3) {
               lastTextT = ph.start;
@@ -2469,7 +2504,8 @@
                 text: snippet,
                 color: '#ffffff',
                 placeY: 0.16,
-                label: `Callout "${snippet}"`,
+                label: isLongForm ? `Chapter cue · "${snippet}"` : `Callout "${snippet}"`,
+                chapterCue: isLongForm,
               });
             }
           }
@@ -2559,8 +2595,9 @@
           ...silentSpans.map((s, idx) => ({ id: `cut_${idx}`, time: s.start, label: 'Auto Cut Silence', reason: `${(s.end - s.start).toFixed(1)}s zero-talking gap removed`, preDone: true })),
           ...filteredOps.map((op, idx) => ({ id: `op_${idx}`, time: op.t, ...describeOp(op) })),
         ];
-        if (selectedCaptionStyle !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
-          planEntries.push({ id: 'subtitles', time: vStart, label: `Captions (${CAPTION_PRESETS[selectedCaptionStyle].label})`, reason: 'Opus Clip synced dynamic captions' });
+        const captionStyleForRun = isLongForm && selectedCaptionStyle === 'opus_bold' ? 'longform_clean' : selectedCaptionStyle;
+        if (captionStyleForRun !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
+          planEntries.push({ id: 'subtitles', time: vStart, label: `Captions (${CAPTION_PRESETS[captionStyleForRun].label})`, reason: isLongForm ? 'Chapter-aware phrase captions for long-form YouTube' : 'Opus Clip synced dynamic captions' });
         }
         planEntries.sort((a, b) => a.time - b.time);
         debrief.setPlan(planEntries);
@@ -2638,13 +2675,13 @@
               if (tClip) {
                 tClip._aiEdit = true;
                 tClip.duration = op.dur;
-                tClip.y = op.placeY;
+                tClip.y = op.chapterCue ? 0.10 : op.placeY;
                 tClip.entrance = { kind: 'fade', dir: 'up', duration: 0.25 };
                 tClip.exit = { kind: 'fade', dir: 'down', duration: 0.22 };
                 tClip.textLayer = {
                   text: op.text,
                   size: Math.round((proj.height || 1080) * 0.056),
-                  color: op.color || '#fde047',
+                  color: op.chapterCue ? '#38bdf8' : (op.color || '#fde047'),
                   weight: 800,
                   align: 'center',
                   shadow: true,
@@ -2746,7 +2783,7 @@
           cursors.autoconfig.hide();
 
           // Dedicated Purple Subtitles Agent!
-          if (selectedCaptionStyle !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
+          if (captionStyleForRun !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
             const subPt = getTimelinePoint(winId, vStart, dur, vStart + dur * 0.25, 'actions');
             const capSt = getStageRect();
             const capStageX = capSt.left + capSt.width * 0.50;
@@ -2757,7 +2794,7 @@
             cursors.subtitles.setTarget(subPt.x, subPt.y);
             await cursors.waitArrival(cursors.subtitles, subPt.x, subPt.y, 90, 320);
             cursors.rippleClick(subPt.x, subPt.y, '#a855f7');
-            const subCount = createOpusSubtitles(api, primaryVideo, mappedWords, selectedCaptionStyle, customCaptionOverride);
+            const subCount = createOpusSubtitles(api, primaryVideo, mappedWords, captionStyleForRun, customCaptionOverride);
             if (subCount > 0) {
               cursors.subtitles.setTarget(capStageX, capStageY);
               await cursors.waitArrival(cursors.subtitles, capStageX, capStageY, 90, 340);
@@ -2885,6 +2922,25 @@
         </div>
 
         <div class="sp-am-sec">
+          <div class="sp-am-row" style="margin-bottom:6px">
+            <span class="sp-am-lbl">Format</span>
+            <span style="font-size:10px;color:var(--ui-ink-2,#a1a1aa)">${agentConfig.format === 'longform' ? 'YouTube long-form' : 'Shorts / TikTok'}</span>
+          </div>
+          <div class="sp-seg">
+            <button type="button" class="sp-seg-btn ${agentConfig.format === 'shorts' ? 'active' : ''}" data-format="shorts">Shorts</button>
+            <button type="button" class="sp-seg-btn ${agentConfig.format === 'longform' ? 'active' : ''}" data-format="longform">Long-form</button>
+          </div>
+          ${agentConfig.format === 'longform' ? `
+          <div style="margin-top:7px;font-size:10px;line-height:1.35;color:#a1a1aa">
+            Chapters, calmer reframes, proof B-roll cues, phrase captions, and fewer impact effects.
+          </div>
+          <div class="sp-am-row" style="margin-top:8px">
+            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="longFormChapters" ${agentConfig.longFormChapters ? 'checked' : ''}/>Chapter cues</label>
+            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="longFormBrollPrompts" ${agentConfig.longFormBrollPrompts ? 'checked' : ''}/>B-roll cues</label>
+          </div>` : ''}
+        </div>
+
+        <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="viewing" ${agentConfig.viewing ? 'checked' : ''}/>Viewing</label>
             <label class="sp-am-lbl" style="font-size:10.5px;color:var(--ui-ink-2,#a1a1aa)">Think<input type="checkbox" class="sp-sw" data-key="viewingThink" ${agentConfig.viewingThink ? 'checked' : ''}/></label>
@@ -2998,6 +3054,17 @@
       menu.querySelectorAll('[data-int]').forEach((b) => {
         b.addEventListener('click', () => {
           agentConfig.editIntensity = b.dataset.int;
+          saveAgentConfig();
+          render();
+        });
+      });
+      menu.querySelectorAll('[data-format]').forEach((b) => {
+        b.addEventListener('click', () => {
+          agentConfig.format = b.dataset.format;
+          if (agentConfig.format === 'longform' && selectedCaptionStyle === 'opus_bold') {
+            selectedCaptionStyle = 'longform_clean';
+            try { localStorage.setItem('sp_caption_preset', selectedCaptionStyle); } catch {}
+          }
           saveAgentConfig();
           render();
         });
