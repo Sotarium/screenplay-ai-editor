@@ -1273,23 +1273,25 @@
     try {
       const resp = await fetch(assetUrl);
       const buf = await resp.arrayBuffer();
-      // Do not send a video-only MP4 through AudioContext.decodeAudioData or
-      // the editor's speech recognizer. Some Chromium builds crash the media
-      // renderer instead of cleanly rejecting that operation. The MP4 audio
-      // handler is identified by the four-byte `soun` box type.
       const bytes = new Uint8Array(buf);
-      let hasAudioBox = false;
-      for (let i = 0; i + 4 <= bytes.length; i++) {
-        if (bytes[i] === 0x73 && bytes[i + 1] === 0x6f && bytes[i + 2] === 0x75 && bytes[i + 3] === 0x6e) {
-          hasAudioBox = true;
-          break;
+      const isMp4 = bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70;
+      if (isMp4) {
+        let hasAudioBox = false;
+        for (let i = 0; i + 4 <= bytes.length; i++) {
+          if (bytes[i] === 0x73 && bytes[i + 1] === 0x6f && bytes[i + 2] === 0x75 && bytes[i + 3] === 0x6e) {
+            hasAudioBox = true;
+            break;
+          }
         }
+        if (!hasAudioBox) return { bins: [], fluxes: [], binSec: 0.1, p20: 0, median: 0, p75: 0, p90: 0, maxRms: 0, silentSpans: [], hasAudio: false };
       }
-      if (!hasAudioBox) return { bins: [], fluxes: [], binSec: 0.1, p20: 0, median: 0, p75: 0, p90: 0, maxRms: 0, silentSpans: [], hasAudio: false };
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       ctx = new AudioCtx();
-      const decoded = await ctx.decodeAudioData(buf);
+      const decoded = await Promise.race([
+        ctx.decodeAudioData(buf),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Audio decode timeout')), 8000)),
+      ]);
       const ch0 = decoded.getChannelData(0);
       const sr = decoded.sampleRate;
       const binSec = 0.1;
@@ -1426,24 +1428,37 @@
       v.muted = true;
       v.playsInline = true;
       v.preload = 'auto';
-      // Keep analysis completely outside the editor's render/media tree.  It is
-      // intentionally never played: Viewing seeks this small decoder to one
-      // sample at a time, so it cannot compete with the visible preview or
-      // fight its own currentTime updates.
       v.setAttribute('aria-hidden', 'true');
-      v.src = assetUrl;
-      v.load();
+      v.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:16px;height:16px;opacity:0.001;pointer-events:none;';
+      document.body.appendChild(v);
+      let settled = false;
+      const cleanup = () => {
+        v.onloadeddata = null;
+        v.oncanplay = null;
+        v.onerror = null;
+      };
       const done = (ok) => {
-        if (!ok) v.remove();
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        if (!ok) {
+          try { v.removeAttribute('src'); v.load(); } catch {}
+          v.remove();
+        }
         resolve(ok ? v : null);
       };
-      const timer = setTimeout(() => done(v.readyState >= 2), 15000);
-      v.onloadeddata = () => { clearTimeout(timer); done(true); };
-      v.onerror = () => { clearTimeout(timer); done(false); };
+      const timer = setTimeout(() => done(v.readyState >= 2), 8000);
+      v.onloadeddata = () => done(true);
+      v.oncanplay = () => done(true);
+      v.onerror = () => done(false);
+      v.src = assetUrl;
+      v.load();
+      if (v.readyState >= 2) done(true);
     });
   }
 
-  // Spatial 8x6 grid with color-class & edge detection (reads live stageCanvas at <0.5ms with zero seek stutter!)
+  // Spatial 8x6 grid with color-class & edge detection
   async function sampleSpatialFrame(videoEl, seekT, canvas, ctx, prevPixels, stageCanvas) {
     if (!stageCanvas && !videoEl) {
       return {
@@ -1455,10 +1470,9 @@
     try {
       const W = canvas.width;
       const H = canvas.height;
-      if (stageCanvas && stageCanvas.width > 0 && stageCanvas.height > 0) {
-        ctx.drawImage(stageCanvas, 0, 0, W, H);
-      } else {
-        const target = clamp(seekT, 0, Math.max(0, (videoEl.duration || 10) - 0.04));
+      if (videoEl) {
+        const dur = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 10;
+        const target = clamp(seekT, 0, Math.max(0, dur - 0.04));
         if (!Number.isFinite(videoEl.currentTime) || Math.abs(videoEl.currentTime - target) > 0.035) {
           await new Promise((resolve) => {
             let finished = false;
@@ -1471,13 +1485,19 @@
               videoEl.removeEventListener('error', finish);
               resolve();
             };
-            timer = setTimeout(finish, 90);
+            timer = setTimeout(finish, 350);
             videoEl.addEventListener('seeked', finish, { once: true });
             videoEl.addEventListener('error', finish, { once: true });
             try { videoEl.currentTime = target; } catch { finish(); }
           });
         }
-        ctx.drawImage(videoEl, 0, 0, W, H);
+        if (videoEl.readyState >= 2) {
+          ctx.drawImage(videoEl, 0, 0, W, H);
+        } else if (stageCanvas && stageCanvas.width > 0 && stageCanvas.height > 0) {
+          ctx.drawImage(stageCanvas, 0, 0, W, H);
+        }
+      } else if (stageCanvas && stageCanvas.width > 0 && stageCanvas.height > 0) {
+        ctx.drawImage(stageCanvas, 0, 0, W, H);
       }
       const img = ctx.getImageData(0, 0, W, H).data;
 
@@ -2314,12 +2334,7 @@
           { dx: 0.03, dy: 0.12 },
         ];
 
-        // Do not read the live stage canvas during Viewing.  That forces the
-        // editor's full-resolution preview to participate in every analysis
-        // sample and was the main source of GPU/CPU contention.  The analyzer
-        // video is used instead; the stage is only a fallback if it cannot
-        // load.
-        const stageCanvas = analyzerVideo ? null : document.querySelector('[data-stage] canvas');
+        const stageCanvas = document.querySelector('[data-stage] canvas');
         let lastRenderMs = 0;
         let lastArrowMs = 0;
         let lastThinkMs = -99999;
@@ -2346,40 +2361,36 @@
           return best;
         };
 
-        if (agentConfig.viewing && analyzerVideo) {
-          // Play only the hidden analyzer video.  Starting api.vS() here used
-          // to drive the full editor preview at 1.5–5× while this loop also
-          // sampled frames and updated the timeline, causing severe lag.
+        if (agentConfig.viewing) {
           const analyzerOffset = Math.max(0, primaryVideo.clipOffset || 0);
-          analyzerVideo.currentTime = Math.min(analyzerOffset, Math.max(0, (analyzerVideo.duration || analyzerOffset) - 0.05));
-          analyzerVideo.playbackRate = viewSpeed;
-          // Do not call play() here. sampleSpatialFrame seeks this same
-          // decoder for each editorial sample; playing while seeking caused
-          // intermittent load failures and left the visible preview stalled.
-          analyzerVideo.pause();
-          // Native rendering can revive playback after a seek; enforce the
-          // user-facing preview's paused state immediately before Viewing.
+          if (analyzerVideo) {
+            try {
+              analyzerVideo.currentTime = Math.min(analyzerOffset, Math.max(0, (analyzerVideo.duration || analyzerOffset) - 0.05));
+              analyzerVideo.playbackRate = viewSpeed;
+              analyzerVideo.pause();
+            } catch {}
+          }
           pauseUserPreview();
           api.jr(vStart);
           scrollTimelineToTime(vStart);
 
           let prevRelT = -1;
           let lastSampleRelT = -1;
-          // Detached-decoder seeks are substantially more expensive than
-          // reading the live preview. Keep long videos from monopolizing the
-          // renderer while still sampling enough editorial beats.
           const minSampleStep = clamp(0.78 * Math.max(1, viewSpeed * 0.18), 0.78, 1.15);
           const safetyDeadline = performance.now() + ((origDur / viewSpeed) * 1000) + 4500;
           const analysisStartedMs = performance.now();
           let lastTimelineScrollMs = 0;
+          let lastStageSeekMs = 0;
 
           while (!activeRunCancelled && performance.now() < safetyDeadline) {
-            const mediaRelT = (analyzerVideo.currentTime || analyzerOffset) - analyzerOffset;
+            const mediaRelT = analyzerVideo ? ((analyzerVideo.currentTime || analyzerOffset) - analyzerOffset) : 0;
             const wallRelT = ((performance.now() - analysisStartedMs) / 1000) * viewSpeed;
             const curRelT = Math.max(0, Math.min(origDur, Math.max(mediaRelT, wallRelT * 0.92)));
             const curAbsT = vStart + curRelT;
-            // Timeline scrolling is a layout operation; update it at most
-            // about twice per second instead of once per sampling iteration.
+            if (performance.now() - lastStageSeekMs >= 260) {
+              api.jr(curAbsT);
+              lastStageSeekMs = performance.now();
+            }
             if (performance.now() - lastTimelineScrollMs >= 520) {
               scrollTimelineToTime(curAbsT);
               lastTimelineScrollMs = performance.now();
@@ -2478,7 +2489,7 @@
           const scanStep = clamp(origDur / 80, 0.25, 1.5);
           for (let relT = 0; relT < origDur; relT += scanStep) {
             if (activeRunCancelled) break;
-            const frame = await sampleSpatialFrame(analyzerVideo, primaryVideo.clipOffset + relT, canvas, ctx, prevPixels, null);
+            const frame = await sampleSpatialFrame(analyzerVideo, primaryVideo.clipOffset + relT, canvas, ctx, prevPixels, stageCanvas);
             prevPixels = frame.pixels;
             smoothX = smoothX * 0.52 + frame.subjX * 0.48;
             smoothY = smoothY * 0.52 + frame.subjY * 0.48;
@@ -3703,34 +3714,9 @@
 
   let didInitWorkspace = false;
 
-  function installPausedSeekSync(api) {
-    if (!api?.jr || api.jr.__spPausedSeekSync) return;
-    const originalJr = api.jr;
-    const syncedJr = (targetTime) => {
-      const result = originalJr(targetTime);
-      const t = Number(targetTime);
-      if (!Number.isFinite(t)) return result;
-      requestAnimationFrame(() => {
-        for (const video of document.querySelectorAll('video')) {
-          if (!Number.isFinite(video.duration) || video.duration <= 0) continue;
-          // The editor's native render loop corrects playing videos. The
-          // paused path did not seek them, leaving the canvas on frame zero
-          // while the playhead showed the end of the edit.
-          if (video.paused || Math.abs(video.currentTime - t) > 0.25) {
-            try { video.currentTime = clamp(t, 0, Math.max(0, video.duration - 0.04)); } catch {}
-          }
-        }
-      });
-      return result;
-    };
-    syncedJr.__spPausedSeekSync = true;
-    api.jr = syncedJr;
-  }
-
   function ensureUI() {
     injectStyles();
     hideLogoFallback();
-    installPausedSeekSync(window.__spAi);
 
     if (!didInitWorkspace && window.__spAi?.project) {
       const { videos } = findTimelineVideos(window.__spAi);
