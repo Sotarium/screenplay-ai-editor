@@ -3,8 +3,6 @@
   const CAP_BTN_ID = 'sp-captions-btn';
   const CAP_MENU_ID = 'sp-captions-menu';
   const AI_MENU_ID = 'sp-ai-agent-menu';
-  const DEBRIEF_BTN_ID = 'sp-debrief-btn';
-  const DEBRIEF_PANEL_ID = 'sp-ai-debrief-panel';
   const LAYER_ID = 'sp-ai-cursors-layer';
   const JUDGE_GUI_ID = 'sp-judge-feedback-gui';
   const STYLE_ID = 'sp-ai-edit-style';
@@ -13,7 +11,6 @@
   const SPARKLE_SVG = '';
   const PLAY_TRI_SVG = '';
   const CAP_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></svg>`;
-  const MD_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>`;
 
   const DEFAULT_AGENT_CONFIG = {
     viewing: true,
@@ -52,20 +49,20 @@
   const DEFAULT_BRAIN = {
     runsTrained: 0,
     goodEdits: 0,
-    targetCutsPerMin: 9.5,
+    targetCutsPerMin: 6.5,
     zoomDepthScale: 1.0,
     leadAnticipationSec: 0.09,
-    minBeatSec: 4.8,
-    maxCalmHoldSec: 12.0,
+    minBeatSec: 6.5,
+    maxCalmHoldSec: 18.0,
     effectWeights: {
-      panShift: 1.18,
-      reframe: 1.14,
-      jumpCut: 0.92,
-      escalate: 0.88,
+      panShift: 1.24,
+      reframe: 0.92,
+      jumpCut: 0.96,
+      escalate: 0.90,
       textHook: 1.15,
-      dofFocus: 0.95,
-      adjustPop: 0.85,
-      microShake: 0.55,
+      dofFocus: 0.85,
+      adjustPop: 0.82,
+      microShake: 0.45,
     },
     lastEditMetrics: null,
   };
@@ -76,6 +73,9 @@
       aiBrain = {
         ...DEFAULT_BRAIN,
         ...sb,
+        minBeatSec: clamp(Number(sb.minBeatSec) || DEFAULT_BRAIN.minBeatSec, 4.5, 12.0),
+        maxCalmHoldSec: clamp(Number(sb.maxCalmHoldSec) || DEFAULT_BRAIN.maxCalmHoldSec, 14.0, 26.0),
+        targetCutsPerMin: clamp(Number(sb.targetCutsPerMin) || DEFAULT_BRAIN.targetCutsPerMin, 4.5, 11.0),
         effectWeights: { ...DEFAULT_BRAIN.effectWeights, ...(sb.effectWeights || {}) },
       };
     }
@@ -91,7 +91,7 @@
     if (signal === 'good') {
       aiBrain.goodEdits = (aiBrain.goodEdits || 0) + 1;
       if (metrics?.cutsPerMin) {
-        aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 0.72 + metrics.cutsPerMin * 0.28, 5, 16));
+        aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 0.72 + metrics.cutsPerMin * 0.28, 4.5, 11));
       }
       if (metrics?.usedStyles) {
         for (const st of metrics.usedStyles) {
@@ -99,26 +99,23 @@
         }
       }
     } else if (signal === 'too_spammy') {
-      aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 0.78, 4.5, 14));
-      aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec * 1.24, 3.2, 10.5));
-      aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec * 1.18, 8.0, 20.0));
+      aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 0.78, 4.0, 10));
+      aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec * 1.24, 5.2, 12.5));
+      aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec * 1.18, 15.0, 26.0));
       aiBrain.effectWeights.microShake = round2(clamp(aiBrain.effectWeights.microShake * 0.72, 0.2, 1.4));
       aiBrain.effectWeights.jumpCut = round2(clamp(aiBrain.effectWeights.jumpCut * 0.85, 0.35, 1.4));
     } else if (signal === 'too_boring') {
-      aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 1.22, 6, 18));
-      aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec * 0.84, 2.8, 8.0));
-      aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec * 0.85, 6.0, 14.0));
+      aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 1.18, 5, 11));
+      aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec * 0.88, 4.5, 9.0));
+      aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec * 0.90, 14.0, 20.0));
       aiBrain.zoomDepthScale = round2(clamp(aiBrain.zoomDepthScale + 0.08, 0.75, 1.35));
       aiBrain.effectWeights.panShift = round2(clamp(aiBrain.effectWeights.panShift + 0.12, 0.4, 1.8));
       aiBrain.effectWeights.textHook = round2(clamp(aiBrain.effectWeights.textHook + 0.10, 0.4, 1.8));
     } else if (signal === 'auto_judge' && metrics) {
-      if (metrics.cutsPerMin > 16) {
-        aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec + 0.6, 3.2, 9.5));
+      if (metrics.cutsPerMin > 10.5) {
+        aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec + 0.6, 5.0, 12.0));
       } else if (metrics.syncPct < 55) {
         aiBrain.leadAnticipationSec = round2(clamp(aiBrain.leadAnticipationSec + 0.02, 0.05, 0.15));
-      }
-      if (metrics.tailReachPct < 75) {
-        aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec - 0.8, 7.5, 15.0));
       }
     }
     saveAiBrain();
@@ -266,7 +263,7 @@
         background: #e4e4e7 !important;
         color: #09090b !important;
       }
-      #${BTN_ID}, #${CAP_BTN_ID}, #${DEBRIEF_BTN_ID} {
+      #${BTN_ID}, #${CAP_BTN_ID} {
         position: fixed;
         z-index: 9999;
       }
@@ -391,155 +388,6 @@
       #${AI_MENU_ID} .sp-am-inp:focus {
         border-color: rgba(255,255,255,0.28);
       }
-      #${DEBRIEF_PANEL_ID} {
-        position: fixed;
-        right: 8px;
-        top: 48px;
-        bottom: 210px;
-        width: 312px;
-        z-index: 10040;
-        display: flex;
-        flex-direction: column;
-        border-radius: 8px;
-        background: var(--ui-card, #141416);
-        border: 1px solid var(--ui-border, rgba(255,255,255,0.10));
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-        color: var(--ui-ink, #e4e4e7);
-        font-family: var(--ui-font, Inter, system-ui, sans-serif);
-        font-size: 11.5px;
-        overflow: hidden;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 7px 10px;
-        border-bottom: 1px solid rgba(255,255,255,0.07);
-        background: rgba(255,255,255,0.02);
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-title {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-weight: 600;
-        font-size: 11px;
-        color: #f4f4f5;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-badge {
-        padding: 1px 6px;
-        border-radius: 4px;
-        font-size: 10px;
-        font-weight: 500;
-        background: rgba(255,255,255,0.08);
-        color: #a1a1aa;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-acts {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-btn {
-        background: transparent;
-        border: 1px solid rgba(255,255,255,0.08);
-        color: #a1a1aa;
-        border-radius: 4px;
-        padding: 2px 6px;
-        font-size: 10px;
-        cursor: pointer;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-btn:hover { background: rgba(255,255,255,0.08); color: #ffffff; }
-      #${DEBRIEF_PANEL_ID} .sp-db-body {
-        padding: 8px 10px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-meta {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: 10.5px;
-        color: #a1a1aa;
-        padding-bottom: 6px;
-        border-bottom: 1px solid rgba(255,255,255,0.06);
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-sec-hdr {
-        font-size: 10px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #71717a;
-        margin-top: 2px;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-card {
-        padding: 7px 8px;
-        border-radius: 6px;
-        background: var(--ui-field, rgba(255,255,255,0.035));
-        border: 1px solid rgba(255,255,255,0.06);
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-ts {
-        background: rgba(255,255,255,0.07);
-        border: none;
-        color: #f4f4f5;
-        font-size: 10.5px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        padding: 1px 6px;
-        border-radius: 4px;
-        cursor: pointer;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-ts:hover { background: rgba(255,255,255,0.16); }
-      #${DEBRIEF_PANEL_ID} .sp-db-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        font-size: 10px;
-        color: #a1a1aa;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-chip {
-        padding: 1px 5px;
-        border-radius: 4px;
-        background: rgba(255,255,255,0.04);
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-quote {
-        font-size: 10.5px;
-        line-height: 1.38;
-        color: #d4d4d8;
-        padding-left: 6px;
-        border-left: 2px solid rgba(255,255,255,0.18);
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-plan-item {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 4px 6px;
-        border-radius: 5px;
-        background: rgba(255,255,255,0.025);
-        border: 1px solid rgba(255,255,255,0.05);
-        font-size: 10.5px;
-        cursor: pointer;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-db-plan-item:hover { background: rgba(255,255,255,0.06); }
-      #${DEBRIEF_PANEL_ID} .sp-tag {
-        margin-left: auto;
-        padding: 0 5px;
-        border-radius: 4px;
-        font-size: 9.5px;
-        font-weight: 600;
-        flex-shrink: 0;
-      }
-      #${DEBRIEF_PANEL_ID} .sp-tag-plan { background: rgba(255,255,255,0.06); color: #71717a; }
-      #${DEBRIEF_PANEL_ID} .sp-tag-done { background: rgba(255,255,255,0.14); color: #f4f4f5; }
       #${CAP_MENU_ID} {
         position: fixed;
         z-index: 10070;
@@ -844,6 +692,15 @@
       setMoveSpeed(mult) {
         moveBoost = clamp(0.24 + (Math.max(1, mult) - 1) * 0.11, 0.24, 0.72);
       },
+      async waitArrival(cursor, tx, ty, minWaitMs = 95, maxWaitMs = 340) {
+        if (!cursor) return;
+        const startMs = performance.now();
+        await sleep(minWaitMs);
+        while (alive && performance.now() - startMs < maxWaitMs) {
+          if (Math.hypot(cursor.x - tx, cursor.y - ty) <= 10) break;
+          await sleep(16);
+        }
+      },
       destroy() {
         alive = false;
         layer.style.opacity = '0';
@@ -854,8 +711,13 @@
   }
 
   function getStageRect() {
-    const stage = document.querySelector('[data-stage]') || document.querySelector('canvas');
-    return stage ? stage.getBoundingClientRect() : new DOMRect(window.innerWidth * 0.25, 80, window.innerWidth * 0.5, window.innerHeight * 0.45);
+    const stage = document.querySelector('[data-stage] canvas') || document.querySelector('canvas') || document.querySelector('[data-stage]');
+    const r = stage ? stage.getBoundingClientRect() : new DOMRect(window.innerWidth * 0.25, 80, window.innerWidth * 0.5, window.innerHeight * 0.45);
+    const left = clamp(r.left, 8, Math.max(12, window.innerWidth - 120));
+    const top = clamp(r.top, 8, Math.max(12, window.innerHeight - 120));
+    const right = clamp(r.right, left + 80, window.innerWidth - 8);
+    const bottom = clamp(r.bottom, top + 60, window.innerHeight - 8);
+    return new DOMRect(left, top, right - left, bottom - top);
   }
 
   function getInspectorPoint() {
@@ -867,14 +729,24 @@
     return { x: window.innerWidth - 180, y: 240 };
   }
 
-  function getBlockElementCenter(blkId) {
+  function getBlockElementCenter(blkId, targetTime = null) {
+    if (targetTime != null) scrollTimelineToTime(targetTime);
     if (!blkId) return null;
     try {
       const el = document.querySelector(`[data-v2-item="${CSS.escape(blkId)}"]`);
       if (!el) return null;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return null;
-      return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5, rect: r };
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      const tlScroll = document.querySelector('[data-timeline-scroll]');
+      if (tlScroll) {
+        const tr = tlScroll.getBoundingClientRect();
+        if (cx < tr.left + 8 || cx > tr.right - 8 || cy < tr.top + 4 || cy > tr.bottom - 4) {
+          return null;
+        }
+      }
+      return { x: cx, y: cy, rect: r };
     } catch {
       return null;
     }
@@ -1578,7 +1450,7 @@
       const nextT = i + 1 < camBlocks.length ? camBlocks[i + 1].start : primaryVideo.end;
       const gap = nextT - camBlocks[i].start;
       if (gap > worstGap) worstGap = gap;
-      if (gap > 4.2 && nextT - primaryVideo.start < dur - 0.6) {
+      if (gap > 14.0 && nextT - primaryVideo.start < dur - 0.8) {
         issues.push({
           type: 'fill_gap',
           time: camBlocks[i].start + gap * 0.5,
@@ -1723,219 +1595,6 @@
 
     renderGui(score, issues, false);
     document.body.appendChild(gui);
-  }
-
-  let latestDebriefCtrl = null;
-
-  function createDebriefPanel(meta = {}) {
-    let panel = document.getElementById(DEBRIEF_PANEL_ID);
-    if (!panel) {
-      panel = document.createElement('div');
-      panel.id = DEBRIEF_PANEL_ID;
-      panel.innerHTML = `
-        <div class="sp-db-head">
-          <span class="sp-db-title">${MD_SVG}<span>Debrief</span><span class="sp-db-badge" data-db-badge>Live</span></span>
-          <div class="sp-db-acts">
-            <button type="button" class="sp-db-btn" data-db-copy title="Copy Markdown">Copy</button>
-            <button type="button" class="sp-db-btn" data-db-close title="Hide Panel">✕</button>
-          </div>
-        </div>
-        <div class="sp-db-body" data-db-body></div>
-      `;
-      document.body.appendChild(panel);
-      panel.querySelector('[data-db-close]')?.addEventListener('click', () => {
-        panel.style.display = 'none';
-      });
-      panel.querySelector('[data-db-copy]')?.addEventListener('click', () => {
-        if (!latestDebriefCtrl) return;
-        navigator.clipboard?.writeText(latestDebriefCtrl.toMarkdown()).catch(() => {});
-        const b = panel.querySelector('[data-db-copy]');
-        if (b) { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1200); }
-      });
-    }
-    panel.style.display = 'flex';
-
-    const durTotal = Math.max(1, meta.duration || 10);
-    const numBuckets = Math.max(1, Math.ceil(durTotal / 30));
-    const buckets = Array.from({ length: numBuckets }, (_, i) => ({
-      start: i * 30,
-      end: Math.min(durTotal, (i + 1) * 30),
-      samples: 0,
-      talkSamples: 0,
-      peaks: [],
-      silences: [],
-      motionSum: 0,
-      cuts: 0,
-      objects: new Set(),
-      focusPoints: [],
-      words: [],
-    }));
-    const editPlanItems = [];
-    let statusText = 'Watching';
-    let finalSummary = '';
-
-    const fmtMinSec = (sec) => {
-      const m = Math.floor(sec / 60);
-      const s = Math.floor(sec % 60).toString().padStart(2, '0');
-      return `${m}:${s}`;
-    };
-
-    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-    const render = () => {
-      const badge = panel.querySelector('[data-db-badge]');
-      if (badge) badge.textContent = statusText;
-      const body = panel.querySelector('[data-db-body]');
-      if (!body) return;
-
-      const wasAtBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
-      const agentList = [
-        agentConfig.viewing && `${agentConfig.viewingSpeed}×`,
-        agentConfig.autocut && 'Cut',
-        agentConfig.editing && 'Edit',
-        agentConfig.autoconfig && 'Config',
-        agentConfig.judging && 'Judge',
-      ].filter(Boolean).join(' · ');
-
-      let html = `
-        <div class="sp-db-meta">
-          <span style="color:#f4f4f5;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px">${esc(meta.title || 'Clip')}</span>
-          <span>${fmtTime(durTotal)} · ${esc(agentList || 'Custom')}</span>
-        </div>
-        <div class="sp-db-sec-hdr">Timeline Breakdown (30s)</div>
-      `;
-
-      for (const b of buckets) {
-        const range = `${fmtMinSec(b.start)} – ${fmtMinSec(Math.ceil(b.end))}`;
-        if (!b.samples && !b.words.length && !b.silences.length) {
-          html += `<div class="sp-db-card" style="opacity:0.45"><div class="sp-db-row"><button type="button" class="sp-db-ts" data-seek="${b.start}">${range}</button><span style="font-size:10px;color:#71717a">Queued</span></div></div>`;
-          continue;
-        }
-        const talkPct = b.samples ? Math.round((b.talkSamples / b.samples) * 100) : 0;
-        const avgMotion = b.samples ? Math.round((b.motionSum / b.samples) * 100) : 0;
-        const transcript = b.words.map((w) => w.text).join(' ').trim();
-        const objStr = b.objects.size ? Array.from(b.objects).slice(0, 2).join(', ') : 'Speaker frame';
-        const silChips = b.silences.length ? `<span class="sp-db-chip">${b.silences.length} silent</span>` : '';
-
-        html += `
-          <div class="sp-db-card">
-            <div class="sp-db-row">
-              <button type="button" class="sp-db-ts" data-seek="${b.start}" title="Jump to ${range}">${range}</button>
-              <div class="sp-db-chips">
-                <span class="sp-db-chip">${talkPct}% talk</span>
-                <span class="sp-db-chip">${b.peaks.length} peaks</span>
-                <span class="sp-db-chip">${avgMotion}% move</span>
-                ${silChips}
-              </div>
-            </div>
-            ${transcript ? `<div class="sp-db-quote">"${esc(transcript.slice(0, 140))}${transcript.length > 140 ? '…' : ''}"</div>` : ''}
-            <div style="font-size:10px;color:#71717a">${esc(objStr)}${b.cuts ? ` · ${b.cuts} visual cuts` : ''}</div>
-          </div>
-        `;
-      }
-
-      html += `<div class="sp-db-sec-hdr" style="margin-top:4px">Edit Plan (${editPlanItems.length})</div>`;
-      if (!editPlanItems.length) {
-        html += `<div class="sp-db-card" style="opacity:0.55;font-size:10.5px">Waiting for segment scan…</div>`;
-      } else {
-        for (const it of editPlanItems) {
-          html += `
-            <div class="sp-db-plan-item" data-seek="${it.time}">
-              <button type="button" class="sp-db-ts">${fmtTime(it.time)}</button>
-              <div style="min-width:0;flex:1">
-                <div style="color:#f4f4f5;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.label)}</div>
-                <div style="color:#71717a;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.reason)}</div>
-              </div>
-              <span class="sp-tag ${it.done ? 'sp-tag-done' : 'sp-tag-plan'}">${it.done ? 'Done' : 'Plan'}</span>
-            </div>
-          `;
-        }
-      }
-
-      if (finalSummary) {
-        html += `<div class="sp-db-sec-hdr" style="margin-top:4px">Summary</div><div class="sp-db-card" style="font-size:10.5px;color:#d4d4d8">${esc(finalSummary)}</div>`;
-      }
-
-      body.innerHTML = html;
-      body.querySelectorAll('[data-seek]').forEach((el) => {
-        el.addEventListener('click', () => {
-          const t = Number(el.dataset.seek);
-          if (Number.isFinite(t) && window.__spAi?.jr) window.__spAi.jr(t);
-        });
-      });
-      if (wasAtBottom) body.scrollTop = body.scrollHeight;
-    };
-
-    const ctrl = {
-      setStatus(txt) {
-        statusText = txt;
-        render();
-      },
-      pushObservation(obs) {
-        const idx = Math.min(buckets.length - 1, Math.max(0, Math.floor(obs.relT / 30)));
-        const b = buckets[idx];
-        b.samples++;
-        if (!obs.aWin.isPause && (obs.aWin.speechBurst || obs.aWin.energy > 0.22)) b.talkSamples++;
-        if (obs.aWin.isPeak && (!b.peaks.length || obs.relT - b.peaks[b.peaks.length - 1] > 0.6)) b.peaks.push(obs.relT);
-        b.motionSum += obs.motion || 0;
-        if (obs.isCut) b.cuts++;
-        if (obs.greenObj) b.objects.add(`Green Object (${Math.round(obs.objX * 100)}%,${Math.round(obs.objY * 100)}%)`);
-        else if (obs.brightObj) b.objects.add(`Screen/Prop (${Math.round(obs.objX * 100)}%,${Math.round(obs.objY * 100)}%)`);
-        else if (obs.hasOffCenterObject && obs.objectWorth > 0.55) b.objects.add(`Detail (${Math.round(obs.objX * 100)}%,${Math.round(obs.objY * 100)}%)`);
-        if (b.focusPoints.length < 40) b.focusPoints.push({ x: obs.subjX, y: obs.subjY });
-      },
-      attachSilences(silences) {
-        for (const b of buckets) b.silences = [];
-        for (const s of silences || []) {
-          const idx = Math.min(buckets.length - 1, Math.max(0, Math.floor(s.start / 30)));
-          buckets[idx].silences.push(s);
-        }
-        render();
-      },
-      attachTranscript(words) {
-        for (const b of buckets) b.words = [];
-        for (const w of words || []) {
-          const idx = Math.min(buckets.length - 1, Math.max(0, Math.floor((w.start || 0) / 30)));
-          buckets[idx].words.push(w);
-        }
-        render();
-      },
-      setPlan(items) {
-        editPlanItems.length = 0;
-        for (const it of items) editPlanItems.push({ ...it, done: false });
-        render();
-      },
-      markApplied(id) {
-        const found = editPlanItems.find((x) => x.id === id);
-        if (found) found.done = true;
-        render();
-      },
-      setSummary(txt) {
-        finalSummary = txt;
-        render();
-      },
-      refresh: render,
-      toMarkdown() {
-        const lines = [`# ${meta.title || 'Timeline Video'} (${fmtTime(durTotal)})`, '', '## 30s Video Debrief'];
-        for (const b of buckets) {
-          lines.push('', `### ${fmtMinSec(b.start)} - ${fmtMinSec(Math.ceil(b.end))}`);
-          const transcript = b.words.map((w) => w.text).join(' ').trim();
-          if (transcript) lines.push(`> "${transcript}"`);
-          const talkPct = b.samples ? Math.round((b.talkSamples / b.samples) * 100) : 0;
-          lines.push(`- **Audio:** Talking ${talkPct}%, ${b.peaks.length} peaks, ${b.silences.length} silent cuts`);
-          lines.push(`- **Objects:** ${b.objects.size ? Array.from(b.objects).join(', ') : 'Primary subject'}`);
-        }
-        lines.push('', '## Edit Plan');
-        for (const it of editPlanItems) {
-          lines.push(`- [${it.done ? 'x' : ' '}] **${fmtTime(it.time)}** · ${it.label} — ${it.reason}`);
-        }
-        if (finalSummary) lines.push('', '## Judge Summary', finalSummary);
-        return lines.join('\n');
-      },
-    };
-    latestDebriefCtrl = ctrl;
-    render();
-    return ctrl;
   }
 
   let activeRunRunning = false;
@@ -2173,12 +1832,7 @@
 
         const viewSpeed = clamp(Number(agentConfig.viewingSpeed) || 1, 1, 8);
         cursors.setMoveSpeed(viewSpeed);
-        const debrief = createDebriefPanel({
-          title: primaryVideo.asset?.name || primaryVideo.win?.title || 'Clip',
-          width: proj.width,
-          height: proj.height,
-          duration: origDur,
-        });
+        const debrief = { setStatus() {}, pushObservation() {}, attachSilences() {}, attachTranscript() {}, setPlan() {}, markApplied() {}, setSummary() {}, refresh() {} };
 
         // Start local audio decode + video loader + real Whisper STT with progress callback!
         const audioPromise = decodeAudioTrack(assetUrl, primaryVideo.clipOffset, origDur, agentConfig.minSilence || 0.75);
@@ -2439,7 +2093,7 @@
             const pt = getTimelinePoint(winId, vStart, origDur, vStart + s.start, 'video');
             cursors.autocut.setTarget(pt.x, pt.y);
             cursors.autocut.setLabel('Auto Cut · Thinking…');
-            await sleep(cutWait);
+            await cursors.waitArrival(cursors.autocut, pt.x, pt.y, Math.max(55, Math.round(cutWait * 0.7)), 320);
             cursors.autocut.setLabel(`Auto Cut · 0 talking (${(s.end - s.start).toFixed(1)}s)`);
             cursors.rippleClick(pt.x, pt.y, '#f59e0b');
             await sleep(cutWait);
@@ -2551,10 +2205,10 @@
           return { obs, score, nearWord, isEmpWord, isPhraseStart };
         });
 
-        // Select ONLY authentic editorial transition beats steered by learned aiBrain grammar (~5-12 moves/min)
-        const brainCadence = clamp(aiBrain.minBeatSec || 4.8, 2.8, 10.5);
-        const minCadence = agentConfig.editIntensity === 'hyper' ? Math.max(2.6, brainCadence * 0.68) : agentConfig.editIntensity === 'clean' ? brainCadence * 1.55 : brainCadence;
-        const maxHold = agentConfig.editIntensity === 'hyper' ? Math.max(6.2, aiBrain.maxCalmHoldSec * 0.65) : agentConfig.editIntensity === 'clean' ? aiBrain.maxCalmHoldSec * 1.4 : (aiBrain.maxCalmHoldSec || 12.0);
+        // Select ONLY authentic editorial transition beats steered by learned aiBrain grammar (~4-8 moves/min)
+        const brainCadence = clamp(aiBrain.minBeatSec || 6.5, 4.5, 12.5);
+        const minCadence = agentConfig.editIntensity === 'hyper' ? Math.max(4.5, brainCadence * 0.75) : agentConfig.editIntensity === 'clean' ? brainCadence * 1.5 : brainCadence;
+        const maxHold = agentConfig.editIntensity === 'hyper' ? Math.max(14.0, aiBrain.maxCalmHoldSec * 0.8) : agentConfig.editIntensity === 'clean' ? aiBrain.maxCalmHoldSec * 1.35 : Math.max(16.0, aiBrain.maxCalmHoldSec || 18.0);
         const zScale = aiBrain.zoomDepthScale || 1.0;
         const leadAnticipate = aiBrain.leadAnticipationSec || 0.09;
 
@@ -2567,36 +2221,35 @@
               const atPhraseEdge = phrases.some((p) => Math.abs(p.start - s.obs.relT) <= 0.38);
               return (atPhraseEdge && s.score >= 0.55) || (s.isEmpWord && s.score >= 0.88) || s.obs.aWin.isStrongPeak && s.score >= 0.96;
             }
-            return s.obs.aWin.isStrongPeak && s.score >= 0.84;
+            return s.obs.aWin.isStrongPeak && s.score >= 0.92;
           })
           .sort((a, b) => a.obs.relT - b.obs.relT);
 
         const picked = [];
         for (const item of candidates) {
           const t = item.obs.relT;
-          const strongerNear = candidates.some((o) => o.obs.relT > t && o.obs.relT - t <= 2.0 && o.score > item.score + 0.08 && !item.obs.matchedObj);
+          const strongerNear = candidates.some((o) => o.obs.relT > t && o.obs.relT - t <= 2.4 && o.score > item.score + 0.08 && !item.obs.matchedObj);
           if (strongerNear) continue;
           const prevT = picked.length ? picked[picked.length - 1].obs.relT : 0;
-          const reqGap = item.obs.matchedObj ? 2.4 : item.obs.isCut ? 2.2 : item.score >= 1.15 ? minCadence * 0.72 : minCadence;
+          const reqGap = item.obs.matchedObj ? 4.0 : item.obs.isCut ? 3.5 : item.score >= 1.15 ? minCadence * 0.85 : minCadence;
           if (t - prevT >= reqGap) picked.push(item);
         }
 
-        // Only fill genuinely long calm stretches (> maxHold) with slow organic movement (zero metronome zoom spam!)
-        const fillCalmSpan = (lo, hi) => {
-          if (hi - lo <= maxHold) return;
-          const mid = scoredObs
-            .filter((s) => s.obs.relT >= lo + minCadence * 0.8 && s.obs.relT <= hi - minCadence * 0.6)
-            .sort((a, b) => b.score - a.score)[0];
-          if (mid) {
+        // Only add sparse breath reframes inside long dead stretches (>= maxHold, stepped sequentially with NO recursive 4s splits)
+        const baseAnchors = [0, ...picked.map((p) => p.obs.relT), dur];
+        for (let g = 0; g < baseAnchors.length - 1; g++) {
+          let lo = baseAnchors[g];
+          const hi = baseAnchors[g + 1];
+          while (hi - lo > maxHold) {
+            const targetMid = lo + Math.min(maxHold * 0.72, (hi - lo) * 0.5);
+            const mid = scoredObs
+              .filter((s) => s.obs.relT >= lo + 10.0 && s.obs.relT <= hi - 10.0 && Math.abs(s.obs.relT - targetMid) <= 4.5)
+              .sort((a, b) => b.score - a.score)[0];
+            if (!mid) break;
             mid.isCalmReframe = true;
             picked.push(mid);
-            fillCalmSpan(lo, mid.obs.relT);
-            fillCalmSpan(mid.obs.relT, hi);
+            lo = mid.obs.relT;
           }
-        };
-        const anchorPts = [0, ...picked.map((p) => p.obs.relT), dur];
-        for (let g = 0; g < anchorPts.length - 1; g++) {
-          fillCalmSpan(anchorPts[g], anchorPts[g + 1]);
         }
         picked.sort((a, b) => a.obs.relT - b.obs.relT);
 
@@ -2617,6 +2270,7 @@
         });
 
         let curZoom = hookZoom;
+        let prevAimX = primaryVideo.x;
         let lastCamT = 0;
         let lastStyle = 'hook';
         let snapCount = 0;
@@ -2624,12 +2278,12 @@
 
         for (const item of picked) {
           const obs = item.obs;
-          if (obs.relT - lastCamT < Math.max(2.0, minCadence * 0.55)) continue;
+          if (obs.relT - lastCamT < Math.max(4.2, minCadence * 0.72)) continue;
 
           let nextZoom = curZoom;
           let transDur = 0.24;
           let isSnap = false;
-          let style = 'reframe';
+          let style = 'panShift';
           let aimX = obs.subjX;
           let aimY = obs.subjY;
           let reasonTag = 'Emphasis accent';
@@ -2642,11 +2296,24 @@
             transDur = snap(0.24);
             reasonTag = `PROOF_OBJECT · Spotlight "${obs.matchedObj.label}"`;
           } else if (item.isCalmReframe) {
-            // Smooth slow cinematic drift instead of jerky jump!
-            nextZoom = curZoom > wideZoom + 0.20 ? wideZoom : round2(clamp(wideZoom + 0.14 * zScale, 1.10, 1.26));
-            style = 'reframe';
-            transDur = snap(2.8);
-            reasonTag = 'EXPOSITION_HOLD · Smooth breathing push';
+            if (curZoom > wideZoom + 0.16) {
+              nextZoom = wideZoom;
+              style = 'pullback';
+              transDur = snap(2.2);
+              reasonTag = 'BREATH_RESET · Slow pull wide';
+            } else if (lastStyle !== 'reframe') {
+              nextZoom = round2(clamp(wideZoom + 0.14 * zScale, 1.12, 1.26));
+              style = 'reframe';
+              transDur = snap(2.8);
+              reasonTag = 'EXPOSITION_HOLD · Subtle breathing push';
+            } else {
+              nextZoom = round2(clamp(wideZoom + 0.20 * zScale, 1.18, 1.32));
+              aimX = clamp(obs.subjX + sideSign * 0.06, 0.28, 0.72);
+              sideSign *= -1;
+              style = 'panShift';
+              transDur = snap(1.6);
+              reasonTag = 'RULE_THIRDS · Smooth lateral reframe';
+            }
           } else if (obs.isCut) {
             nextZoom = curZoom > wideZoom + 0.15 ? wideZoom : round2(clamp(wideZoom + 0.26 * zScale, 1.24, 1.40));
             isSnap = true;
@@ -2659,7 +2326,6 @@
             transDur = snap(0.32);
             reasonTag = 'BREATH_RESET · Wide relief on sentence pause';
           } else if (curZoom <= wideZoom + 0.22) {
-            // Alternate between side-third balance panShift and center punch (NEVER repeat exact same style twice!)
             nextZoom = round2(clamp(wideZoom + (0.26 + obs.aWin.energy * 0.18) * zScale, 1.24, 1.50));
             const preferPan = (item.isEmpWord || aiBrain.effectWeights.panShift > aiBrain.effectWeights.jumpCut) && lastStyle !== 'panShift';
             if (preferPan) {
@@ -2671,7 +2337,7 @@
               style = 'punch';
               reasonTag = `KEY_REVEAL · Vocal onset punch (lead -${Math.round(leadAnticipate * 1000)}ms)`;
             }
-            if (obs.aWin.isStrongPeak && lastStyle !== 'cut' && snapCount < Math.max(2, Math.floor(dur / 18))) {
+            if (obs.aWin.isStrongPeak && lastStyle !== 'cut' && snapCount < Math.max(2, Math.floor(dur / 22))) {
               isSnap = true;
               transDur = snap(0.08);
               snapCount++;
@@ -2691,6 +2357,8 @@
             reasonTag = 'BREATH_RESET · Return to clean wide anchor';
           }
 
+          if (Math.abs(nextZoom - curZoom) < 0.03 && Math.abs(aimX - prevAimX) < 0.04) continue;
+
           camPlan.push({
             relT: obs.relT,
             transDur,
@@ -2704,6 +2372,7 @@
             energy: obs.aWin.energy,
           });
           curZoom = nextZoom;
+          prevAimX = aimX;
           lastStyle = style;
           lastCamT = obs.relT;
         }
@@ -2728,12 +2397,12 @@
           }
         }
 
-        // Pro Tool B: Animated On-Screen Hook & Key Callout Titles (text clip on comp!)
-        if (typeof api.Hj === 'function' && primaryVideo.comp) {
+        // Pro Tool B: Animated On-Screen Hook & Key Callout Titles (ONLY when real transcript phrases exist, spaced >= 18s, max 4)
+        if (typeof api.Hj === 'function' && primaryVideo.comp && phrases.length > 0) {
           const hookPh = phrases.find((p) => p.start < 2.2);
           const hookText = hookPh
             ? hookPh.text.split(/\s+/).slice(0, 5).join(' ').replace(/[.?!,]+$/g, '').toUpperCase()
-            : (primaryVideo.win?.title || '').replace(/\.[^.]+$/, '').toUpperCase().slice(0, 26);
+            : '';
           if (hookText && hookText.length >= 3 && dur >= 2.2) {
             ops.push({
               kind: 'textClip',
@@ -2747,14 +2416,15 @@
             });
           }
 
-          // Pick standout key phrase / stat callouts spaced well apart (>= 12s)
-          let lastTextT = 3.0;
+          let lastTextT = 4.0;
+          let textCount = 0;
           for (const ph of phrases) {
-            if (ph.start < 4.0 || ph.start > dur - 1.8) continue;
-            if (!ph.hasEmp || ph.start - lastTextT < 12.0) continue;
+            if (textCount >= 3 || ph.start < 5.0 || ph.start > dur - 1.8) continue;
+            if (!ph.hasEmp || ph.start - lastTextT < 18.0) continue;
             const snippet = ph.text.split(/\s+/).filter((w) => emphasisRe.test(w) || /\d/.test(w)).slice(0, 3).join(' ').toUpperCase();
             if (snippet.length >= 3) {
               lastTextT = ph.start;
+              textCount++;
               ops.push({
                 kind: 'textClip',
                 t: snap(vStart + ph.start),
@@ -2769,26 +2439,27 @@
           }
         }
 
-        // Pro Tool C: Depth-of-Field Subject Focus (camFocus) on calm storytelling segments (>= 18s apart)
+        // Pro Tool C: Depth-of-Field Subject Focus (rare — ONLY calm strong storytelling lines >= 36s apart, max 3)
         const focusSpans = [];
         for (const s of scoredObs) {
-          if (s.obs.relT < 3.0 || s.obs.relT > dur - 2.8) continue;
-          if (!s.obs.aWin.isPause && s.obs.motion < 0.07 && !s.obs.matchedObj && focusSpans.every((t) => Math.abs(t - s.obs.relT) >= 18.0)) {
+          if (focusSpans.length >= 3) break;
+          if (s.obs.relT < 4.0 || s.obs.relT > dur - 3.0) continue;
+          if (!s.obs.aWin.isPause && s.obs.aWin.speechBurst && s.obs.aWin.energy >= 0.42 && s.obs.motion < 0.055 && !s.obs.matchedObj && focusSpans.every((t) => Math.abs(t - s.obs.relT) >= 36.0)) {
             const absT = snap(vStart + s.obs.relT);
             focusSpans.push(s.obs.relT);
             ops.push({ kind: 'focus', t: absT, focusT: absT, dur: snap(Math.min(2.4, Math.max(1.4, vEnd - absT))) });
           }
         }
 
-        // Pro Tool D: Exposure / Contrast Pop Accent (adjust clip) on climax impact peaks (>= 18s apart)
+        // Pro Tool D: Exposure / Contrast Pop Accent (adjust clip) on top climax impact peaks (>= 28s apart, max 3)
         if (typeof api.Hj === 'function' && primaryVideo.comp && agentConfig.editIntensity !== 'clean') {
           const climaxObs = scoredObs
-            .filter((s) => s.obs.relT >= 2.0 && s.obs.relT <= dur - 0.8 && s.obs.aWin.isStrongPeak)
+            .filter((s) => s.obs.relT >= 2.5 && s.obs.relT <= dur - 0.8 && s.obs.aWin.isStrongPeak)
             .sort((a, b) => b.score - a.score);
           const pickedFlash = [];
           for (const co of climaxObs) {
-            if (pickedFlash.length >= Math.max(1, Math.floor(dur / 22))) break;
-            if (pickedFlash.every((t) => Math.abs(t - co.obs.relT) >= 18.0)) {
+            if (pickedFlash.length >= Math.min(3, Math.max(1, Math.floor(dur / 30)))) break;
+            if (pickedFlash.every((t) => Math.abs(t - co.obs.relT) >= 28.0)) {
               pickedFlash.push(co.obs.relT);
               const ft = snap(vStart + co.obs.relT);
               ops.push({ kind: 'adjustPop', t: ft, focusT: ft, dur: 0.26, label: 'Exposure Climax Pop' });
@@ -2796,15 +2467,15 @@
           }
         }
 
-        // Pro Tool E: Micro Impact Shake ONLY on rare climax peak impacts (>= 20s apart, max 4)
-        const maxShakes = Math.min(4, Math.max(1, Math.floor(dur / 24)));
+        // Pro Tool E: Micro Impact Shake ONLY on rare top vocal/visual climax peaks (>= 34s apart, max 2)
+        const maxShakes = Math.min(2, Math.max(1, Math.floor(dur / 36)));
         const impactSpikes = scoredObs
-          .filter((s) => s.obs.relT >= 2.0 && s.obs.relT <= dur - 0.8 && s.obs.aWin.isStrongPeak && s.obs.motion >= 0.05)
+          .filter((s) => s.obs.relT >= 3.0 && s.obs.relT <= dur - 0.8 && s.obs.aWin.isStrongPeak && s.obs.motion >= 0.05)
           .sort((a, b) => b.score - a.score);
         const pickedShakes = [];
         for (const sp of impactSpikes) {
           if (pickedShakes.length >= maxShakes) break;
-          if (pickedShakes.every((t) => Math.abs(t - sp.obs.relT) >= 20.0)) {
+          if (pickedShakes.every((t) => Math.abs(t - sp.obs.relT) >= 34.0)) {
             const st = snap(vStart + sp.obs.relT);
             pickedShakes.push(sp.obs.relT);
             ops.push({ kind: 'shake', t: st, focusT: st, energy: sp.obs.aWin.energy });
@@ -2887,10 +2558,11 @@
             if (activeRunCancelled) break;
             const op = filteredOps[idx];
             const rowHint = (op.kind === 'circle' || op.kind === 'arrowPtr') ? 'actions' : op.kind === 'textClip' || op.kind === 'adjustPop' ? 'video' : 'camera';
+            scrollTimelineToTime(op.t);
             const tlPt = getTimelinePoint(winId, vStart, dur, op.t, rowHint);
             cursors.editing.setTarget(tlPt.x, tlPt.y);
             cursors.editing.setLabel('Editing · Thinking…');
-            await sleep(opWait);
+            await cursors.waitArrival(cursors.editing, tlPt.x, tlPt.y, Math.max(45, Math.round(opWait * 0.6)), 300);
             api.jr(op.focusT);
 
             if (op.kind === 'cam') {
@@ -3059,7 +2731,6 @@
         // 5. JUDGING AGENT — checks video canvas + exact timeline effect blocks & thinks!
         // =========================================================================
         if (agentConfig.judging && appliedBlocks.length > 0) {
-          debrief.setStatus('Judging…');
           const j0 = getTimelinePoint(winId, vStart, dur, vStart, 'camera');
           cursors.judging.snapTo(j0.x, j0.y);
           cursors.judging.show();
@@ -3070,24 +2741,28 @@
             if (activeRunCancelled) break;
             const bStart = blk.start ?? vStart;
             api.jr(bStart);
+            scrollTimelineToTime(bStart);
 
-            // Step A: Look at the video canvas at the exact timestamp & target of this effect
+            // Step A: Look at the actual video player canvas at this effect's timestamp (never click outside viewport/canvas!)
             const stRect = getStageRect();
-            const tgtX = stRect.left + clamp(typeof blk.x === 'number' ? blk.x : 0.5, 0.12, 0.88) * stRect.width;
-            const tgtY = stRect.top + clamp(typeof blk.y === 'number' ? blk.y : 0.4, 0.12, 0.88) * stRect.height;
+            const isOverlaySpot = blk.kind === 'circle' || blk.kind === 'arrow';
+            const normX = (isOverlaySpot && typeof blk.x === 'number') ? clamp(blk.x, 0.22, 0.78) : 0.50;
+            const normY = (isOverlaySpot && typeof blk.y === 'number') ? clamp(blk.y, 0.22, 0.78) : 0.42;
+            const tgtX = stRect.left + normX * stRect.width;
+            const tgtY = stRect.top + normY * stRect.height;
             cursors.judging.setTarget(tgtX, tgtY);
             cursors.judging.setLabel(`Judging · ${fmtTime(bStart - vStart)}`);
-            await sleep(jWait);
+            await cursors.waitArrival(cursors.judging, tgtX, tgtY, Math.max(60, Math.round(jWait * 0.65)), 340);
             cursors.judging.setLabel('Judging · Thinking…');
             cursors.rippleClick(tgtX, tgtY, '#10b981');
             await sleep(jWait);
 
-            // Step B: Move down to the exact placed effect block on the timeline
-            const rowHint = blk.type === 'circle' || blk.type === 'text' ? 'actions' : 'camera';
-            const blkPt = getBlockElementCenter(blk.id) || getTimelinePoint(winId, vStart, dur, bStart, rowHint);
+            // Step B: Move onto the visible placed effect block INSIDE the timeline before clicking!
+            const rowHint = (blk.type === 'circle' || blk.type === 'text') ? 'actions' : 'camera';
+            const blkPt = getBlockElementCenter(blk.id, bStart) || getTimelinePoint(winId, vStart, dur, bStart, rowHint);
             cursors.judging.setTarget(blkPt.x, blkPt.y);
             cursors.judging.setLabel(`Judging · ${blk.type}`);
-            await sleep(jWait);
+            await cursors.waitArrival(cursors.judging, blkPt.x, blkPt.y, Math.max(60, Math.round(jWait * 0.65)), 340);
             cursors.rippleClick(blkPt.x, blkPt.y, '#10b981');
             await sleep(Math.max(55, Math.round(jWait * 0.85)));
           }
@@ -3115,11 +2790,11 @@
             for (const iss of issues) {
               if (!iss.type || iss.type === 'polish') continue;
               const rowHint = iss.type === 'add_ring' ? 'actions' : 'camera';
-              const tPt = (iss.block && getBlockElementCenter(iss.block.id)) || getTimelinePoint(winId, vStart, dur, iss.time, rowHint);
+              api.jr(iss.time);
+              const tPt = (iss.block && getBlockElementCenter(iss.block.id, iss.time)) || getTimelinePoint(winId, vStart, dur, iss.time, rowHint);
               cFix.editing.setTarget(tPt.x, tPt.y);
               cFix.editing.setLabel('Editing · Thinking…');
-              api.jr(iss.time);
-              await sleep(170);
+              await cFix.waitArrival(cFix.editing, tPt.x, tPt.y, 120, 340);
               cFix.editing.setLabel('Editing · Fixing');
               cFix.rippleClick(tPt.x, tPt.y, '#8b5cf6');
               await sleep(140);
@@ -3317,7 +2992,6 @@
         <div class="sp-am-sec">
           <div class="sp-am-row" style="margin-bottom:4px">
             <span class="sp-am-lbl" style="cursor:default">Captions</span>
-            <button type="button" class="sp-seg-btn" data-open-debrief style="background:rgba(255,255,255,0.06)">Debrief Panel</button>
           </div>
           <select class="sp-am-inp" data-cap-style style="margin-top:0">
             ${Object.values(CAPTION_PRESETS).map((p) => `<option value="${p.id}" ${selectedCaptionStyle === p.id ? 'selected' : ''}>${p.label}</option>`).join('')}
@@ -3354,22 +3028,6 @@
       menu.querySelector('[data-cap-style]')?.addEventListener('change', (e) => {
         selectedCaptionStyle = e.target.value;
         try { localStorage.setItem('sp_caption_preset', selectedCaptionStyle); } catch {}
-      });
-      menu.querySelector('[data-open-debrief]')?.addEventListener('click', () => {
-        const panel = document.getElementById(DEBRIEF_PANEL_ID);
-        if (panel) {
-          panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
-        } else {
-          const { videos } = findTimelineVideos(window.__spAi || { project: {}, media: {}, OH: () => [], en: () => null, Cw: () => ({}) });
-          const v = videos[0];
-          createDebriefPanel({
-            title: v?.asset?.name || v?.win?.title || 'Project',
-            width: window.__spAi?.project?.width || 1920,
-            height: window.__spAi?.project?.height || 1080,
-            duration: v?.duration || window.__spAi?.project?.duration || 10,
-          });
-        }
-        menu.remove();
       });
 
       menu.querySelectorAll('input[data-key]').forEach((inp) => {
@@ -3463,9 +3121,11 @@
   function positionBtn() {
     const btn = document.getElementById(BTN_ID);
     const capBtn = document.getElementById(CAP_BTN_ID);
-    const dbBtn = document.getElementById(DEBRIEF_BTN_ID);
+    const dbBtn = document.getElementById('sp-debrief-btn');
+    const dbPanel = document.getElementById('sp-ai-debrief-panel');
     if (capBtn) capBtn.remove();
     if (dbBtn) dbBtn.remove();
+    if (dbPanel) dbPanel.remove();
     if (!btn) return;
     const bar = trackedBar && document.contains(trackedBar) ? trackedBar : findTimelineRulerBar();
     if (!bar) {
@@ -3501,9 +3161,11 @@
 
     let btn = document.getElementById(BTN_ID);
     const oldCap = document.getElementById(CAP_BTN_ID);
-    const oldDb = document.getElementById(DEBRIEF_BTN_ID);
+    const oldDb = document.getElementById('sp-debrief-btn');
+    const oldDbPanel = document.getElementById('sp-ai-debrief-panel');
     if (oldCap) oldCap.remove();
     if (oldDb) oldDb.remove();
+    if (oldDbPanel) oldDbPanel.remove();
     const bar = findTimelineRulerBar();
     if (!bar) return;
 
