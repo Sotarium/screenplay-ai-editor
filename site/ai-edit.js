@@ -1181,8 +1181,8 @@
       let bestBright = 0;
 
       const isCornerOrEdge = (nx, ny) => (
-        nx < 0.18 || nx > 0.82 || ny < 0.18 || ny > 0.82 ||
-        ((nx < 0.26 || nx > 0.74) && (ny < 0.28 || ny > 0.72))
+        nx < 0.22 || nx > 0.72 || ny < 0.20 || ny > 0.68 ||
+        ((nx < 0.28 || nx > 0.68) && (ny < 0.28 || ny > 0.64))
       );
 
       for (let cy = 0; cy < ROWS; cy++) {
@@ -1190,7 +1190,6 @@
           const cIdx = cy * COLS + cx;
           const cnt = Math.max(1, cellCount[cIdx]);
           const eAvg = cellEdge[cIdx] / cnt;
-          const cAvg = cellChroma[cIdx] / cnt;
           const nAvg = cellNovel[cIdx] / cnt;
           const sFrac = cellSkin[cIdx] / cnt;
           const gFrac = cellGreen[cIdx] / cnt;
@@ -1198,21 +1197,21 @@
 
           const cellNx = (cx + 0.5) / COLS;
           const cellNy = (cy + 0.5) / ROWS;
-          const distFromFace = Math.hypot(cellNx - subjX, cellNy - subjY);
 
           if (isCornerOrEdge(cellNx, cellNy)) continue;
 
-          if (gFrac > 0.18 && eAvg > 0.04 && (nAvg > 0.02 || !prevPixels) && gFrac + eAvg + nAvg * 2 > bestGreen) {
+          if (gFrac > 0.18 && eAvg > 0.04 && nAvg > 0.04 && prevPixels && gFrac + eAvg + nAvg * 2 > bestGreen) {
             bestGreen = gFrac + eAvg + nAvg * 2;
             greenObj = { x: cellNx, y: cellNy, score: clamp(bestGreen, 0, 1) };
           }
-          if (bFrac > 0.20 && (nAvg > 0.02 || !prevPixels) && bFrac + eAvg + nAvg * 2 > bestBright) {
-            bestBright = bFrac + eAvg + nAvg * 2;
+          if (bFrac > 0.20 && nAvg > 0.05 && prevPixels && bFrac + nAvg * 3 > bestBright) {
+            bestBright = bFrac + nAvg * 3;
             brightObj = { x: cellNx, y: cellNy, score: clamp(bestBright, 0, 1) };
           }
 
-          if (prevPixels && nAvg < 0.022) continue;
-          const objScore = (nAvg * 5.2 + eAvg * 1.1 + cAvg * 0.7) * (sFrac < 0.25 && distFromFace > 0.18 ? 1.35 : 0.85);
+          // Ignore static background objects/edges: require REAL pixel motion (>= 7.5%) and never boost off-subject walls/booms
+          if (!prevPixels || nAvg < 0.075) continue;
+          const objScore = nAvg * 4.5 + (sFrac > 0.12 ? 0.18 : 0);
           if (objScore > bestObjScore) {
             bestObjScore = objScore;
             bestObjNovel = nAvg;
@@ -1225,10 +1224,10 @@
       const motion = prevPixels ? totalDiff / pxCount : 0;
       const isCut = prevPixels ? (cutDiffs / pxCount > 0.52 || motion > 0.24) : false;
       const distObj = Math.hypot(objX - subjX, objY - subjY);
-      const objectWorth = clamp(bestObjScore * 1.4, 0, 1);
-      const hasOffCenterObject = distObj > 0.20 && objectWorth > 0.58 && (!prevPixels || bestObjNovel > 0.025);
+      const objectWorth = clamp(bestObjScore * 1.35, 0, 1);
+      const hasOffCenterObject = Boolean(prevPixels) && distObj > 0.18 && bestObjNovel >= 0.085 && objectWorth > 0.55;
 
-      // Active spatial saliency center driven by live inner-frame motion instead of static background corners
+      // Active spatial saliency driven purely by real inner-frame motion around subject
       let salSum = 0, salXSum = 0, salYSum = 0;
       for (let cy = 0; cy < ROWS; cy++) {
         for (let cx = 0; cx < COLS; cx++) {
@@ -1238,15 +1237,15 @@
           const cIdx = cy * COLS + cx;
           const cnt = Math.max(1, cellCount[cIdx]);
           const nAvg = cellNovel[cIdx] / cnt;
-          const eAvg = cellEdge[cIdx] / cnt;
-          const w = Math.pow(nAvg, 1.35) * 6.0 + eAvg * 0.25;
+          if (nAvg < 0.025) continue;
+          const w = Math.pow(nAvg, 1.45) * 8.0 + (cellSkin[cIdx] / cnt) * 0.35;
           salSum += w;
           salXSum += cellNx * w;
           salYSum += cellNy * w;
         }
       }
-      const salientX = salSum > 0.02 ? clamp(salXSum / salSum, 0.22, 0.78) : clamp(subjX, 0.25, 0.75);
-      const salientY = salSum > 0.02 ? clamp(salYSum / salSum, 0.22, 0.76) : clamp(subjY, 0.25, 0.72);
+      const salientX = salSum > 0.04 ? clamp(salXSum / salSum, 0.24, 0.70) : clamp(subjX, 0.26, 0.68);
+      const salientY = salSum > 0.04 ? clamp(salYSum / salSum, 0.22, 0.66) : clamp(subjY, 0.24, 0.62);
 
       return {
         subjX, subjY,
@@ -1887,15 +1886,15 @@
         let lastThinkT = -2;
         const recentSpots = [];
         const focalZones = (fx, fy) => [
-          { x: clamp(fx, 0.28, 0.72), y: clamp(fy, 0.24, 0.46) },
-          { x: 0.50, y: 0.58 },
-          { x: 0.34, y: 0.42 },
-          { x: 0.66, y: 0.42 },
-          { x: 0.44, y: 0.36 },
-          { x: 0.56, y: 0.52 },
+          { x: clamp(fx, 0.28, 0.64), y: clamp(fy, 0.24, 0.44) },
+          { x: clamp(fx - 0.06, 0.26, 0.64), y: 0.54 },
+          { x: clamp(fx + 0.08, 0.28, 0.66), y: 0.42 },
+          { x: 0.46, y: 0.34 },
+          { x: 0.54, y: 0.48 },
+          { x: 0.38, y: 0.44 },
         ];
         const pruneSpots = (t) => {
-          while (recentSpots.length && t - recentSpots[0].t > 4.0) recentSpots.shift();
+          while (recentSpots.length && t - recentSpots[0].t > 12.0) recentSpots.shift();
         };
         const minSpotDist = (nx, ny) => {
           let best = 999;
@@ -1943,14 +1942,14 @@
               const aWin = inspectAudioWindow(audioInfo, curRelT);
               const stRect = getStageRect();
 
-              // Follow inner active motion & steer away from recently clicked spots/corners
+              // Follow subject face/gestures & genuine inner motion; NEVER drift onto static background right side
               pruneSpots(curRelT);
-              const useSalient = frame.motion > 0.018 || !prevPixels;
-              let gazeX = frame.hasOffCenterObject ? frame.objX : useSalient ? (frame.salientX * 0.65 + smoothX * 0.35) : smoothX;
-              let gazeY = frame.hasOffCenterObject ? frame.objY : useSalient ? (frame.salientY * 0.65 + smoothY * 0.35) : smoothY;
-              gazeX = clamp(gazeX, 0.22, 0.78);
-              gazeY = clamp(gazeY, 0.22, 0.76);
-              if (minSpotDist(gazeX, gazeY) < 0.14) {
+              const useSalient = frame.motion > 0.04;
+              let gazeX = frame.hasOffCenterObject ? (frame.objX * 0.6 + smoothX * 0.4) : useSalient ? (frame.salientX * 0.45 + smoothX * 0.55) : smoothX;
+              let gazeY = frame.hasOffCenterObject ? (frame.objY * 0.6 + smoothY * 0.4) : useSalient ? (frame.salientY * 0.45 + smoothY * 0.55) : smoothY;
+              gazeX = clamp(gazeX, 0.24, 0.68);
+              gazeY = clamp(gazeY, 0.22, 0.66);
+              if (minSpotDist(gazeX, gazeY) < 0.16) {
                 let bestZone = null;
                 let bestClear = -1;
                 for (const z of focalZones(frame.subjX, frame.subjY)) {
@@ -1961,8 +1960,8 @@
                   }
                 }
                 if (bestZone) {
-                  gazeX = clamp(bestZone.x * 0.75 + gazeX * 0.25, 0.22, 0.78);
-                  gazeY = clamp(bestZone.y * 0.75 + gazeY * 0.25, 0.22, 0.76);
+                  gazeX = clamp(bestZone.x, 0.24, 0.68);
+                  gazeY = clamp(bestZone.y, 0.22, 0.66);
                 }
               }
               const vx = stRect.left + gazeX * stRect.width;
@@ -1986,16 +1985,16 @@
               debrief.pushObservation(obsRec);
 
               cursors.viewing.setTarget(vx, vy);
-              const isEvent = frame.greenObj || frame.hasOffCenterObject || frame.isCut || aWin.isStrongPeak || frame.motion > 0.045;
-              const isNewSpot = minSpotDist(gazeX, gazeY) >= 0.14;
-              const shouldThink = agentConfig.viewingThink && isEvent && isNewSpot && (curRelT - lastThinkT >= 1.8);
+              const isEvent = frame.isCut || aWin.isStrongPeak || (frame.greenObj && aWin.speechBurst) || frame.motion > 0.08;
+              const isNewSpot = minSpotDist(gazeX, gazeY) >= 0.16;
+              const shouldThink = agentConfig.viewingThink && isEvent && isNewSpot && (curRelT - lastThinkT >= 2.8);
               if (shouldThink) {
                 lastThinkT = curRelT;
                 recentSpots.push({ x: gazeX, y: gazeY, t: curRelT });
                 cursors.rippleClick(vx, vy, '#e85336');
                 cursors.viewing.setLabel('Viewing · Thinking…');
               } else {
-                cursors.viewing.setLabel(frame.greenObj ? 'Viewing · Object' : frame.hasOffCenterObject ? 'Viewing · Detail' : `Viewing · ${viewSpeed}× (${fmtTime(curRelT)})`);
+                cursors.viewing.setLabel(frame.greenObj ? 'Viewing · Object' : `Viewing · ${viewSpeed}× (${fmtTime(curRelT)})`);
               }
 
               const nowMs = performance.now();
