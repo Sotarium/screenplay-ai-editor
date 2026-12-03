@@ -209,18 +209,24 @@
     }
   }
 
-  function addAiAudioClip(api, comp, media, start, volume = 0.34) {
+  function addAiAudioClip(api, comp, media, start, volume = 0.34, trackIndex = 1) {
     if (!comp || !media?.id || media.kind !== 'audio') return null;
+    const safeStart = Math.max(0, round3(start));
+    const existing = (comp.clips || []).find((clip) => (
+      clip._aiSfx && clip.mediaId === media.id && Math.abs(Number(clip.start || 0) - safeStart) < 0.02
+    ));
+    if (existing) return existing;
     // Track 0 is reserved for the video's original audio. AI effects always
     // live on their own lane so the timeline makes them visible and editable.
-    comp.audioTracks = Math.max(2, Number(comp.audioTracks) || 0);
+    const audioTrack = Math.max(0, Number(trackIndex) || 0);
+    comp.audioTracks = Math.max(audioTrack + 1, Number(comp.audioTracks) || 0);
     comp.tracks = Math.max(comp.audioTracks + 1, Number(comp.tracks) || 0);
     const clip = {
       id: typeof api.ht === 'function' ? api.ht() : `ai-sfx-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       mediaId: media.id,
       kind: 'audio',
-      track: 1,
-      start: Math.max(0, round3(start)),
+      track: audioTrack,
+      start: safeStart,
       duration: Math.max(0.05, Number(media.duration) || 0.2),
       offset: 0,
       title: `AI SFX · ${String(media.name || 'sound').replace(/\.[^.]+$/, '')}`,
@@ -3330,7 +3336,8 @@
               cursors.editing.setLabel('SFX');
               cursors.rippleClick(tlPt.x, tlPt.y, '#f59e0b');
               const sfxMedia = await ensureAiSfxMedia(api, op.sfxKind);
-              const sfxClip = addAiAudioClip(api, primaryVideo.comp, sfxMedia, Math.max(0, op.t - vStart), op.volume);
+              const sfxTrack = audioInfo?.hasAudio === false ? 0 : 1;
+              const sfxClip = addAiAudioClip(api, primaryVideo.comp, sfxMedia, Math.max(0, op.t - vStart), op.volume, sfxTrack);
               if (sfxClip) {
                 registerBlk(sfxClip);
                 await runConfigHandoff();
