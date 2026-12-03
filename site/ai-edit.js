@@ -2595,6 +2595,22 @@
           ...silentSpans.map((s, idx) => ({ id: `cut_${idx}`, time: s.start, label: 'Auto Cut Silence', reason: `${(s.end - s.start).toFixed(1)}s zero-talking gap removed`, preDone: true })),
           ...filteredOps.map((op, idx) => ({ id: `op_${idx}`, time: op.t, ...describeOp(op) })),
         ];
+        if (isLongForm && agentConfig.longFormBrollPrompts) {
+          let lastBrollT = -24;
+          for (const ph of phrases) {
+            if (planEntries.filter((p) => p.id.startsWith('broll_')).length >= 8) break;
+            if (ph.start < 8 || ph.start - lastBrollT < 20) continue;
+            const cue = ph.text.split(/\s+/).slice(0, 7).join(' ');
+            if (cue.length < 8) continue;
+            lastBrollT = ph.start;
+            planEntries.push({
+              id: `broll_${Math.round(ph.start * 10)}`,
+              time: vStart + ph.start,
+              label: `B-roll cue · ${cue}`,
+              reason: 'Suggest supporting footage, screen recording, or visual proof here',
+            });
+          }
+        }
         const captionStyleForRun = isLongForm && selectedCaptionStyle === 'opus_bold' ? 'longform_clean' : selectedCaptionStyle;
         if (captionStyleForRun !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
           planEntries.push({ id: 'subtitles', time: vStart, label: `Captions (${CAPTION_PRESETS[captionStyleForRun].label})`, reason: isLongForm ? 'Chapter-aware phrase captions for long-form YouTube' : 'Opus Clip synced dynamic captions' });
