@@ -68,6 +68,44 @@
       adjustPop: 0.82,
       microShake: 0.45,
     },
+    // Motion-design grammar learned from the supplied Fusion tutorial. These are
+    // decision rules and safe editor mappings, not a promise that Fusion nodes
+    // can be imported into this browser editor.
+    motionDesign: {
+      source: 'https://www.youtube.com/watch?v=MheQ2Ww7EMQ',
+      enabled: true,
+      techniques: {
+        layeredComposition: { useFor: ['explainer', 'proof', 'intro'], mapTo: ['textClip', 'adjustPop', 'cam'] },
+        stagedBackground: { useFor: ['coldOpen', 'sectionBreak'], mapTo: ['adjustPop', 'camLens'], maxPerMinute: 1 },
+        polygonMask: { useFor: ['panel', 'card', 'customShape'], mapTo: ['planCue'], supported: false },
+        mergeTransform: { useFor: ['layeredAsset', 'screenGraphic'], mapTo: ['textClip', 'cam'], supported: false },
+        bevelShadow: { useFor: ['sticker', 'title', 'uiCard'], mapTo: ['textClip'], safeFallback: 'text shadow and contrast' },
+        textReveal: { useFor: ['keyPhrase', 'label', 'stat'], mapTo: ['textClip'], maxPerMinute: 4 },
+        bounceEntrance: { useFor: ['heroAsset', 'stat', 'title'], mapTo: ['textClip', 'cam'], maxPerMinute: 3 },
+        motionBlurEase: { useFor: ['swiftTransform', 'lineReveal'], mapTo: ['motionBlur'], onlyOnFastMoves: true },
+        animatedArrow: { useFor: ['visualProof', 'detail'], mapTo: ['arrowPtr'], requiresMatchedObject: true },
+        cameraTransform: { useFor: ['reveal', 'punchIn', 'pullback'], mapTo: ['cam'], splineEase: true, preferSubtlePush: true },
+        pivotAwareScale: { useFor: ['standingSubject', 'product'], mapTo: ['cam'], anchor: 'feet-or-object-base' },
+        titleSafeTypography: { useFor: ['allText'], mapTo: ['textClip'], maxFontsPerScene: 2, margin: 0.10, leadSec: 0.20 },
+        splineEasing: { useFor: ['allAnimatedTransforms'], mapTo: ['cam', 'motionBlur'], curve: 'ease-in-out', avoidLinear: true },
+        negativeSpace: { useFor: ['speakerAndGraphic'], mapTo: ['textClip', 'arrowPtr'], keepGraphicOppositeSubject: true },
+      },
+      guardrails: [
+        'Choose a technique only when transcript, object, pacing, or section structure supports it.',
+        'Prefer one visual idea per beat; do not stack bounce, shake, glow, and blur on ordinary speech.',
+        'For unsupported Fusion nodes, emit a plan cue and use the closest existing primitive instead of pretending to execute it.',
+        'Reuse an asset only when its type and tags match the spoken intent; never add random decoration.',
+      ],
+    },
+    assetCatalog: {
+      version: 1,
+      sources: [
+        { id: 'motion-design-pack', folderId: '1mcHtdwfEup0AMKGr93pLO0LmH_znOVpX', label: 'Motion Design Pack', groups: ['3D Animations', 'Overlays', 'Shadows', 'Shapes & PNGs'], access: 'public-metadata' },
+        { id: 'unresolved-drive-pack', folderId: '14akNuOk7UF3Wvt0puY_zjR1-R3fJQbxp', label: 'Provided Drive Pack 2', groups: [], access: 'unavailable' },
+        { id: 'korbann-100-assets', folderId: '1zLWNNSLBd-QXm5gCaGhvRTfVSMBChpZc', label: 'KORBANN 100+ EDITING ASSETS', groups: ['Fonts', 'GUI', 'Items', 'Titles'], access: 'public-metadata' },
+      ],
+      items: [],
+    },
     lastEditMetrics: null,
   };
   let aiBrain = { ...DEFAULT_BRAIN, effectWeights: { ...DEFAULT_BRAIN.effectWeights } };
@@ -82,12 +120,30 @@
         targetCutsPerMin: clamp(Number(sb.targetCutsPerMin) || DEFAULT_BRAIN.targetCutsPerMin, 4.5, 11.0),
         effectWeights: { ...DEFAULT_BRAIN.effectWeights, ...(sb.effectWeights || {}) },
         profiles: { ...DEFAULT_BRAIN.profiles, ...(sb.profiles || {}) },
+        motionDesign: { ...DEFAULT_BRAIN.motionDesign, ...(sb.motionDesign || {}), techniques: { ...DEFAULT_BRAIN.motionDesign.techniques, ...(sb.motionDesign?.techniques || {}) } },
+        assetCatalog: { ...DEFAULT_BRAIN.assetCatalog, ...(sb.assetCatalog || {}), sources: sb.assetCatalog?.sources || DEFAULT_BRAIN.assetCatalog.sources, items: Array.isArray(sb.assetCatalog?.items) ? sb.assetCatalog.items : [] },
       };
     }
   } catch {}
   const saveAiBrain = () => {
     try { localStorage.setItem('sp_ai_brain', JSON.stringify(aiBrain)); } catch {}
   };
+
+  // Asset selection stays metadata-first so Drive assets can be added later
+  // without coupling the browser editor to Google Drive downloads.
+  function assetIntentForText(text = '') {
+    const t = String(text).toLowerCase();
+    if (/\b(title|headline|chapter|intro|name)\b/.test(t)) return { tag: 'title', groups: ['Titles', 'GUI', 'Shapes & PNGs'] };
+    if (/\b(stat|number|percent|money|price|metric|data)\b/.test(t)) return { tag: 'stat', groups: ['GUI', 'Items', 'Shapes & PNGs'] };
+    if (/\b(screen|app|website|software|interface|button)\b/.test(t)) return { tag: 'ui', groups: ['GUI', 'Overlays', 'Items'] };
+    if (/\b(prove|proof|show|example|look|object|product)\b/.test(t)) return { tag: 'proof', groups: ['Items', '3D Animations', 'Overlays'] };
+    return { tag: 'accent', groups: ['Overlays', 'Shadows', 'Shapes & PNGs'] };
+  }
+  function chooseAssetSource(text = '') {
+    const intent = assetIntentForText(text);
+    const source = (aiBrain.assetCatalog?.sources || []).find((src) => src.access !== 'unavailable' && intent.groups.some((g) => (src.groups || []).includes(g)));
+    return source ? { sourceId: source.id, sourceLabel: source.label, intent } : { sourceId: null, sourceLabel: 'No catalog match', intent };
+  }
 
   function trainAiBrain(signal, metrics = null) {
     aiBrain.runsTrained = (aiBrain.runsTrained || 0) + 1;
@@ -2507,6 +2563,7 @@
               color: '#fde047',
               placeY: 0.14,
               label: 'Opening Hook Title',
+              motionStyle: 'textReveal',
             });
           }
 
@@ -2529,6 +2586,7 @@
                 placeY: 0.16,
                 label: isLongForm ? `Chapter cue · "${snippet}"` : `Callout "${snippet}"`,
                 chapterCue: isLongForm,
+                motionStyle: isLongForm ? 'textReveal' : 'bounceEntrance',
               });
             }
           }
@@ -2633,6 +2691,33 @@
             });
           }
         }
+
+        // Motion-design cues are intentionally sparse. Existing primitives are
+        // applied automatically; Fusion-only ideas remain transparent plan cues.
+        const motionCueLimit = isLongForm ? 6 : 3;
+        const motionCues = [];
+        let lastMotionCueT = -24;
+        for (const ph of phrases) {
+          if (motionCues.length >= motionCueLimit || ph.start < (isLongForm ? 10 : 4) || ph.start > dur - 2) continue;
+          if (ph.start - lastMotionCueT < (isLongForm ? 34 : 16) || !ph.hasEmp) continue;
+          const asset = chooseAssetSource(ph.text);
+          const intent = asset.intent;
+          const style = intent.tag === 'title' ? 'textReveal' : intent.tag === 'stat' ? 'bounceEntrance' : intent.tag === 'proof' ? 'animatedArrow' : 'layeredComposition';
+          const supported = style === 'textReveal' || style === 'bounceEntrance' || style === 'animatedArrow';
+          lastMotionCueT = ph.start;
+          motionCues.push({
+            id: `motion_${Math.round(ph.start * 10)}`,
+            time: vStart + ph.start,
+            label: `Motion cue · ${style}`,
+            reason: supported
+              ? `${intent.tag} beat; use ${asset.sourceLabel} when a matching asset is available`
+              : `Fusion-style layered composition cue; safe fallback is existing text/camera primitives`,
+            assetSource: asset.sourceId,
+            preDone: false,
+          });
+        }
+        planEntries.push(...motionCues);
+
         const captionStyleForRun = isLongForm && selectedCaptionStyle === 'opus_bold' ? 'longform_clean' : selectedCaptionStyle;
         if (captionStyleForRun !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
           planEntries.push({ id: 'subtitles', time: vStart, label: `Captions (${CAPTION_PRESETS[captionStyleForRun].label})`, reason: isLongForm ? 'Chapter-aware phrase captions for long-form YouTube' : 'Opus Clip synced dynamic captions' });
@@ -2714,7 +2799,12 @@
                 tClip._aiEdit = true;
                 tClip.duration = op.dur;
                 tClip.y = op.chapterCue ? 0.10 : op.placeY;
-                tClip.entrance = { kind: 'fade', dir: 'up', duration: 0.25 };
+                // Browser-safe fallback for Fusion Letter Zoom / Super Bouncy Down.
+                // Keep the requested style as metadata for future native animation support.
+                tClip._aiMotionStyle = op.motionStyle || (op.chapterCue ? 'textReveal' : 'fade');
+                tClip.entrance = op.motionStyle === 'bounceEntrance'
+                  ? { kind: 'fade', dir: 'up', duration: 0.34, overshoot: 1.08 }
+                  : { kind: 'fade', dir: 'up', duration: 0.25 };
                 tClip.exit = { kind: 'fade', dir: 'down', duration: 0.22 };
                 tClip.textLayer = {
                   text: op.text,
