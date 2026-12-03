@@ -2318,6 +2318,15 @@
             .filter((w) => w.text.length > 0);
         }
         if (wordChunks.length) debrief.attachTranscript(wordChunks);
+        const captionsEnabledForRun = selectedCaptionStyle !== 'none';
+        if (captionsEnabledForRun && !wordChunks.length && !customCaptionOverride.trim()) {
+          // Do not fabricate words or silently claim captions were applied when the
+          // browser STT/Whisper adapter is unavailable or returned no timestamps.
+          // A manual override remains supported below and will still create native
+          // subtitles without transcription.
+          api.Et('Captions unavailable: speech transcription returned no timestamped words', 'circle-alert');
+          debrief.setStatus('Captions unavailable · no timestamped transcript');
+        }
         debrief.refresh();
 
         // =========================================================================
