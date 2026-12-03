@@ -1175,6 +1175,22 @@
     return { videos, activeWindows };
   }
 
+  // Imported files are persisted as media metadata, while the editor keeps the
+  // actual File/Blob behind a live object URL on the stage video element. Use
+  // that same playable URL for Whisper, waveform decoding, and frame analysis
+  // when media.url is unavailable after a reload.
+  function resolvePlayableVideoUrl(video) {
+    const direct = video?.asset?.url || video?.asset?.src;
+    if (direct) return direct;
+    const wantedDur = Number(video?.asset?.duration || video?.duration || 0);
+    const candidates = Array.from(document.querySelectorAll('video'))
+      .map((el) => ({ el, src: el.currentSrc || el.src, duration: Number(el.duration || 0) }))
+      .filter((x) => x.src && x.duration > 0);
+    if (!candidates.length) return null;
+    const exact = candidates.find((x) => wantedDur > 0 && Math.abs(x.duration - wantedDur) < 0.08);
+    return (exact || candidates[0]).src;
+  }
+
   function normalizeVideoWorkspace(api) {
     const proj = api.project;
     if (!proj) return;
@@ -2102,7 +2118,7 @@
     const snap = (t) => api.Wt(t, fps);
     const origDur = Math.max(1.2, primaryVideo.duration);
     const vStart = primaryVideo.start;
-    const assetUrl = primaryVideo.asset?.url;
+    const assetUrl = resolvePlayableVideoUrl(primaryVideo);
 
     const cursors = createAgentCursors();
     let analyzerVideo = null;
