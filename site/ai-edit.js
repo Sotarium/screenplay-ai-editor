@@ -1211,6 +1211,15 @@
       proj.wallpaper = { ...proj.wallpaper, url: null, color: '#000000' };
     }
 
+    // Older saved projects and some imported clips do not carry the newer
+    // zKeyframes field. The renderer spreads this field during trim/render,
+    // so normalize it before any AI or render operation can touch the clip.
+    for (const comp of Object.values(proj.compositions || {})) {
+      for (const clip of comp?.clips || []) {
+        if (!Array.isArray(clip.zKeyframes)) clip.zKeyframes = [];
+      }
+    }
+
     const { videos } = findTimelineVideos(api);
     if (videos.length === 1 && videos[0].win) {
       const v = videos[0];
