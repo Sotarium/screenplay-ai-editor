@@ -2151,9 +2151,7 @@
         const editorialProfile = isLongForm
           ? { targetCutsPerMin: 2.8, minBeatSec: 12.0, maxCalmHoldSec: 38.0, captionMaxWords: 7 }
           : { targetCutsPerMin: 6.5, minBeatSec: 6.5, maxCalmHoldSec: 18.0, captionMaxWords: 3 };
-        const silentSpans = agentConfig.autocut
-          ? (audioInfo?.silentSpans || []).filter((s) => !isLongForm || (s.end - s.start) >= 1.1)
-          : [];
+        const silentSpans = agentConfig.autocut ? (audioInfo?.silentSpans || []) : [];
         let timeMap = (t) => t;
         if (silentSpans.length > 0) {
           const ac0 = getTimelinePoint(winId, vStart, origDur, vStart + silentSpans[0].start, 'video');
