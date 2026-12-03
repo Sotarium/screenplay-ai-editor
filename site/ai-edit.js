@@ -449,6 +449,13 @@
   const round2 = (v) => Math.round(v * 100) / 100;
   const round3 = (v) => Math.round(v * 1000) / 1000;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Yield a real frame, not just a microtask, so video/canvas work cannot
+  // monopolize input and painting on slower PCs.
+  const yieldToBrowser = () => new Promise((resolve) => {
+    const finish = () => setTimeout(resolve, 0);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(finish);
+    else finish();
+  });
 
   function fmtTime(sec) {
     const s = Math.max(0, sec);
@@ -2199,6 +2206,9 @@
     activeRunCancelled = false;
     const origHtml = btn.innerHTML;
     btn.innerHTML = `<span class="press-body">${SPARKLE_SVG}<span>Stop AI</span></span>`;
+    // Give the browser a paint/input turn before any project cleanup or media
+    // setup begins, so clicking AI Edit never creates one long startup task.
+    await yieldToBrowser();
 
     const primaryVideo = videos.slice().sort((a, b) => a.start - b.start)[0];
     const winId = primaryVideo.win?.id || null;
@@ -2293,6 +2303,7 @@
 
         const [audioInfo, vidEl] = await Promise.all([audioPromise, vidPromise]);
         analyzerVideo = vidEl;
+        await yieldToBrowser();
         if (audioInfo?.silentSpans?.length) debrief.attachSilences(audioInfo.silentSpans);
         if (assetUrl && audioInfo?.hasAudio !== false && typeof api.ZOe === 'function') {
           sttPromise = api.ZOe(assetUrl, (ev) => {
@@ -2527,6 +2538,7 @@
         rawObservations.sort((a, b) => a.relT - b.relT);
 
         cursors.viewing.hide();
+        await yieldToBrowser();
         if (activeRunCancelled) {
           restoreUserPlayback();
           api.jr(vStart);
@@ -2537,6 +2549,7 @@
         // Wait cleanly for Whisper STT words so all phrases, Opus captions & contextual edits use REAL speech!
         debrief.setStatus('Transcribing Speech…');
         const sttResult = await Promise.race([sttPromise, sleep(Math.min(180000, Math.max(45000, origDur * 500))).then(() => null)]);
+        await yieldToBrowser();
         let wordChunks = [];
         const rawWords = Array.isArray(sttResult)
           ? sttResult
@@ -2601,6 +2614,7 @@
           }
         }
 
+        await yieldToBrowser();
         const dur = primaryVideo.duration;
         const vEnd = vStart + dur;
 
@@ -3423,6 +3437,7 @@
         cursors.editing.hide();
         cursors.autoconfig.hide();
         cursors.subtitles.hide();
+        await yieldToBrowser();
 
         if (activeRunCancelled) {
           api.jr(vStart);
