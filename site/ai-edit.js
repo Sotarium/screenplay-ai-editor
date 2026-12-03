@@ -90,12 +90,30 @@
         titleSafeTypography: { useFor: ['allText'], mapTo: ['textClip'], maxFontsPerScene: 2, margin: 0.10, leadSec: 0.20 },
         splineEasing: { useFor: ['allAnimatedTransforms'], mapTo: ['cam', 'motionBlur'], curve: 'ease-in-out', avoidLinear: true },
         negativeSpace: { useFor: ['speakerAndGraphic'], mapTo: ['textClip', 'arrowPtr'], keepGraphicOppositeSubject: true },
+        progressionGraphic: { useFor: ['orderedSequence', 'chapterTransition'], mapTo: ['planCue', '3dPrompt'], supported: false, style: 'clean-numbered-3d-card' },
       },
       guardrails: [
         'Choose a technique only when transcript, object, pacing, or section structure supports it.',
         'Prefer one visual idea per beat; do not stack bounce, shake, glow, and blur on ordinary speech.',
         'For unsupported Fusion nodes, emit a plan cue and use the closest existing primitive instead of pretending to execute it.',
         'Reuse an asset only when its type and tags match the spoken intent; never add random decoration.',
+      ],
+    },
+    // High-retention reference style: adaptive rules for fast YouTube storytelling.
+    referenceStyle: {
+      source: 'https://www.youtube.com/watch?v=9mO_2Jnq7ZE',
+      enabled: true,
+      shorts: { maxStaticBeatSec: 3.2, impactLeadFrames: 2, immediateProofSec: 8, reactionCutGapSec: 0.5, progressCue: true },
+      longform: { maxStaticBeatSec: 18, impactLeadFrames: 2, immediateProofSec: 12, reactionCutGapSec: 0.8, progressCue: false },
+      rules: [
+        'Open with premise plus visible proof inside the first 8 seconds when a matching object or phrase exists.',
+        'Create a visual change before a short-form beat feels static; prefer a reframe, contextual label, or matched object highlight over random effects.',
+        'Lead impact-synced cut cues by two frames and reserve white flash treatment for clear high-energy transients.',
+        'Use kinetic phrase captions with color emphasis for dangerous, important, or numerical words.',
+        'Use contextual labels and a sparse 1-N progress cue for ordered short-form sections.',
+        'Use clean numbered 3D progression cards at chapter changes when the story has a real sequence; keep them simple and readable.',
+        'Suggest action/reaction alternation only when multiple subjects or windows are actually present.',
+        'Keep long-form selective: use these devices at section openings, proof moments, and climaxes rather than continuously.',
       ],
     },
     assetCatalog: {
@@ -113,7 +131,7 @@
       enabled: true,
       source: 'https://www.youtube.com/watch?v=vPSpDpBTQAk',
       document: 'https://docs.google.com/document/d/1dyMUzz6jq8IUZDBKC9axekP1PphwcsdcOHbEsuRcLp8/edit?tab=t.0',
-      templates: ['trackedText', 'environment', 'basicTracking', 'advancedTracking', 'moneyWarehouse', 'domeForest', 'bunker'],
+      templates: ['trackedText', 'environment', 'basicTracking', 'advancedTracking', 'moneyWarehouse', 'domeForest', 'bunker', 'progressionGraphic'],
       editableFields: ['task', 'footage', 'reference', 'subject', 'text', 'placement', 'material', 'size', 'animation', 'quality', 'output'],
       fixedPipeline: ['inspectInputs', 'solveCamera', 'segmentSubjectWhenNeeded', 'buildGeometry', 'matchLightingAndShadows', 'stageRender', 'validateFrames', 'finalRender', 'reportChanges'],
       guardrails: [
@@ -142,6 +160,7 @@
         effectWeights: { ...DEFAULT_BRAIN.effectWeights, ...(sb.effectWeights || {}) },
         profiles: { ...DEFAULT_BRAIN.profiles, ...(sb.profiles || {}) },
         motionDesign: { ...DEFAULT_BRAIN.motionDesign, ...(sb.motionDesign || {}), techniques: { ...DEFAULT_BRAIN.motionDesign.techniques, ...(sb.motionDesign?.techniques || {}) } },
+        referenceStyle: { ...DEFAULT_BRAIN.referenceStyle, ...(sb.referenceStyle || {}), shorts: { ...DEFAULT_BRAIN.referenceStyle.shorts, ...(sb.referenceStyle?.shorts || {}) }, longform: { ...DEFAULT_BRAIN.referenceStyle.longform, ...(sb.referenceStyle?.longform || {}) } },
         assetCatalog: { ...DEFAULT_BRAIN.assetCatalog, ...(sb.assetCatalog || {}), sources: sb.assetCatalog?.sources || DEFAULT_BRAIN.assetCatalog.sources, items: Array.isArray(sb.assetCatalog?.items) ? sb.assetCatalog.items : [] },
         threeDPrompting: { ...DEFAULT_BRAIN.threeDPrompting, ...(sb.threeDPrompting || {}), templates: sb.threeDPrompting?.templates || DEFAULT_BRAIN.threeDPrompting.templates, fixedPipeline: sb.threeDPrompting?.fixedPipeline || DEFAULT_BRAIN.threeDPrompting.fixedPipeline, guardrails: sb.threeDPrompting?.guardrails || DEFAULT_BRAIN.threeDPrompting.guardrails },
       };
@@ -2441,7 +2460,8 @@
         // Select ONLY authentic editorial transition beats steered by learned aiBrain grammar (~4-8 moves/min)
         const learnedProfile = aiBrain.profiles?.[activeFormat] || editorialProfile;
         const brainCadence = clamp(Number(learnedProfile.minBeatSec) || aiBrain.minBeatSec || 6.5, isLongForm ? 9.0 : 4.5, isLongForm ? 20.0 : 12.5);
-        const minCadence = activeEditIntensity === 'hyper' ? Math.max(4.5, brainCadence * 0.75) : activeEditIntensity === 'clean' ? brainCadence * 1.5 : brainCadence;
+        const retentionBeat = !isLongForm && aiBrain.referenceStyle?.enabled && activeEditIntensity === 'hyper' ? Math.min(brainCadence, aiBrain.referenceStyle.shorts.maxStaticBeatSec || 3.2) : brainCadence;
+        const minCadence = activeEditIntensity === 'hyper' ? Math.max(3.0, retentionBeat * 0.92) : activeEditIntensity === 'clean' ? brainCadence * 1.5 : brainCadence;
         const maxHoldBase = Number(learnedProfile.maxCalmHoldSec) || aiBrain.maxCalmHoldSec || 18.0;
         const maxHold = isLongForm
           ? (activeEditIntensity === 'hyper' ? Math.max(24.0, maxHoldBase * 0.82) : Math.max(28.0, maxHoldBase))
@@ -2474,7 +2494,7 @@
 
         // Never leave a long raw recording with only the opening zoom when signal confidence is low.
         // Use calm, evenly spaced reframes as a safe editorial baseline; stronger observations still win above.
-        const fallbackStep = isLongForm ? 28.0 : 8.0;
+        const fallbackStep = isLongForm ? 28.0 : (activeEditIntensity === 'hyper' && aiBrain.referenceStyle?.enabled ? 3.2 : 8.0);
         for (let target = fallbackStep; target < dur - 1.5; target += fallbackStep) {
           if (picked.some((p) => Math.abs(p.obs.relT - target) < Math.max(5.0, minCadence * 0.55))) continue;
           const fallback = scoredObs.reduce((best, item) => {
@@ -2531,7 +2551,7 @@
 
         for (const item of picked) {
           const obs = item.obs;
-          if (obs.relT - lastCamT < Math.max(4.2, minCadence * 0.72)) continue;
+          if (obs.relT - lastCamT < Math.max(activeEditIntensity === 'hyper' ? 2.8 : 4.2, minCadence * 0.72)) continue;
 
           let nextZoom = curZoom;
           let transDur = 0.24;
@@ -2821,7 +2841,51 @@
         }
         planEntries.push(...motionCues);
 
-        const threeDSignals = phrases.filter((ph) => /\b(3d|three[- ]?d|blender|tracked|tracking|environment|floating|extruded|scene|mask|segmentation|planet|earth|world|building|warehouse|forest|bunker)\b/i.test(ph.text || ''));
+        if (aiBrain.referenceStyle?.enabled) {
+          const styleProfile = isLongForm ? aiBrain.referenceStyle.longform : aiBrain.referenceStyle.shorts;
+          const impactCues = scoredObs.filter((s) => s.obs.relT >= 0.6 && s.obs.relT <= dur - 0.4 && s.obs.aWin.isStrongPeak)
+            .sort((a, b) => a.obs.relT - b.obs.relT);
+          let lastImpactCue = -99;
+          let impactCount = 0;
+          for (const item of impactCues) {
+            if (item.obs.relT - lastImpactCue < (isLongForm ? 12 : 5.5)) continue;
+            lastImpactCue = item.obs.relT;
+            impactCount++;
+            planEntries.push({
+              id: `impact_${Math.round(item.obs.relT * 10)}`,
+              time: vStart + item.obs.relT,
+              label: 'Impact cut cue',
+              reason: `Peak-aligned change; lead by ${styleProfile.impactLeadFrames} frames and use flash/zoom only if the transient is clear`,
+              preDone: false,
+            });
+            if (impactCount >= (isLongForm ? 4 : 6)) break;
+          }
+          if (!isLongForm && styleProfile.progressCue && phrases.length >= 2) {
+            const totalSections = Math.min(8, Math.max(2, phrases.filter((ph) => ph.hasEmp).length));
+            const progressionHandoff = agentConfig.threeD
+              ? create3DPromptingAgentTask({
+                template: 'progressionGraphic',
+                time: vStart,
+                footage: 'the current source clip',
+                subject: `ordered sequence with ${totalSections} sections`,
+                brief: `Build a clean numbered 3D progression card for an ordered sequence from 1 to ${totalSections}. Use simple readable geometry, restrained depth, clear current-step emphasis, smooth chapter transition motion, and keep all numbers title-safe. Validate the card at the chapter changes before rendering the final version.`,
+                text: `1–${totalSections}`,
+              })
+              : null;
+            planEntries.push({
+              id: 'progress_tracker',
+              time: vStart,
+              label: progressionHandoff ? `3D Prompting Agent → 3D Agent · Progress 1–${totalSections}` : `Progress cue · 1–${totalSections}`,
+              reason: 'Clean numbered progression graphic for an ordered short-form sequence',
+              agent: progressionHandoff ? '3D Agent' : undefined,
+              handoff: progressionHandoff || undefined,
+              prompt: progressionHandoff?.prompt,
+              preDone: false,
+            });
+          }
+        }
+
+        const threeDSignals = phrases.filter((ph) => /\b(3d|three[- ]?d|blender|tracked|tracking|environment|floating|extruded|scene|mask|segmentation|planet|earth|world|building|warehouse|forest|bunker|progress|chapter|next up)\b/i.test(ph.text || ''));
         if (threeDSignals.length > 0 && agentConfig.threeD && aiBrain.threeDPrompting?.enabled) {
           const first3D = threeDSignals[0];
           const signalText = first3D.text || '';
