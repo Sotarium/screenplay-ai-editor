@@ -1258,6 +1258,19 @@
     try {
       const resp = await fetch(assetUrl);
       const buf = await resp.arrayBuffer();
+      // Do not send a video-only MP4 through AudioContext.decodeAudioData or
+      // the editor's speech recognizer. Some Chromium builds crash the media
+      // renderer instead of cleanly rejecting that operation. The MP4 audio
+      // handler is identified by the four-byte `soun` box type.
+      const bytes = new Uint8Array(buf);
+      let hasAudioBox = false;
+      for (let i = 0; i + 4 <= bytes.length; i++) {
+        if (bytes[i] === 0x73 && bytes[i + 1] === 0x6f && bytes[i + 2] === 0x75 && bytes[i + 3] === 0x6e) {
+          hasAudioBox = true;
+          break;
+        }
+      }
+      if (!hasAudioBox) return { bins: [], fluxes: [], binSec: 0.1, p20: 0, median: 0, p75: 0, p90: 0, maxRms: 0, silentSpans: [], hasAudio: false };
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       ctx = new AudioCtx();
@@ -2224,10 +2237,14 @@
         const debrief = { setStatus() {}, pushObservation() {}, attachSilences() {}, attachTranscript() {}, setPlan() {}, markApplied() {}, setSummary() {}, refresh() {} };
 
         // Start local audio decode + video loader + real Whisper STT with progress callback!
-        const audioPromise = decodeAudioTrack(assetUrl, primaryVideo.clipOffset, origDur, agentConfig.minSilence || 0.75);
         const vidPromise = createAnalyzerVideo(assetUrl);
+        const audioPromise = decodeAudioTrack(assetUrl, primaryVideo.clipOffset, origDur, agentConfig.minSilence || 0.75);
         let sttPromise = Promise.resolve(null);
-        if (assetUrl && typeof api.ZOe === 'function') {
+
+        const [audioInfo, vidEl] = await Promise.all([audioPromise, vidPromise]);
+        analyzerVideo = vidEl;
+        if (audioInfo?.silentSpans?.length) debrief.attachSilences(audioInfo.silentSpans);
+        if (assetUrl && audioInfo?.hasAudio !== false && typeof api.ZOe === 'function') {
           sttPromise = api.ZOe(assetUrl, (ev) => {
             if (activeRunCancelled || !ev) return;
             if (ev.stage === 'loading' && typeof ev.ratio === 'number') {
@@ -2237,10 +2254,6 @@
             }
           }).catch(() => null);
         }
-
-        const [audioInfo, vidEl] = await Promise.all([audioPromise, vidPromise]);
-        analyzerVideo = vidEl;
-        if (audioInfo?.silentSpans?.length) debrief.attachSilences(audioInfo.silentSpans);
 
         const canvas = document.createElement('canvas');
         canvas.width = 64;
