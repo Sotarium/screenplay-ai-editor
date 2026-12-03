@@ -211,13 +211,15 @@
 
   function addAiAudioClip(api, comp, media, start, volume = 0.34) {
     if (!comp || !media?.id || media.kind !== 'audio') return null;
-    comp.audioTracks = Math.max(1, Number(comp.audioTracks) || 0);
+    // Track 0 is reserved for the video's original audio. AI effects always
+    // live on their own lane so the timeline makes them visible and editable.
+    comp.audioTracks = Math.max(2, Number(comp.audioTracks) || 0);
     comp.tracks = Math.max(comp.audioTracks + 1, Number(comp.tracks) || 0);
     const clip = {
       id: typeof api.ht === 'function' ? api.ht() : `ai-sfx-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       mediaId: media.id,
       kind: 'audio',
-      track: 0,
+      track: 1,
       start: Math.max(0, round3(start)),
       duration: Math.max(0.05, Number(media.duration) || 0.2),
       offset: 0,
