@@ -1677,9 +1677,12 @@
 
     const proj = api.project;
     // Remove previous AI subtitle tracks/actions
-    const prevSubIds = new Set((proj.subtitleTracks || []).filter((t) => t._aiEdit).map((t) => t.id));
+    const existingTracks = Array.isArray(proj.subtitleTracks)
+      ? proj.subtitleTracks
+      : Object.values(proj.subtitleTracks || {});
+    const prevSubIds = new Set(existingTracks.filter((t) => t?._aiEdit).map((t) => t.id));
     proj.actions = (proj.actions || []).filter((a) => !a._aiSub && !prevSubIds.has(a.trackId));
-    proj.subtitleTracks = (proj.subtitleTracks || []).filter((t) => !t._aiEdit);
+    proj.subtitleTracks = existingTracks.filter((t) => !t?._aiEdit);
 
     const track = api.k$('bottom');
     const chosenWordColor = (agentConfig.captionWordColor || preset.textColor || '#fde047').trim();
@@ -1697,8 +1700,8 @@
       baseColor: '#ffffff',
       highlightColor: chosenWordColor,
     };
-    proj.subtitleTracks = Array.isArray(proj.subtitleTracks) ? proj.subtitleTracks : [];
-    if (!proj.subtitleTracks.some((t) => t.id === track.id)) proj.subtitleTracks.push(track);
+    // k$('bottom') registers the track through the editor's native reactive path.
+    // Do not push it again: duplicate IDs create stale/invisible subtitle rows.
 
     let words = wordChunks || [];
     if (overrideText && overrideText.trim()) {
