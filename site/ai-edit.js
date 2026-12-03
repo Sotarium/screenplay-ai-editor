@@ -640,16 +640,17 @@
     };
 
     const viewing = makeCursor('Viewing', '#e85336', '#d6452b');
-    const autocut = makeCursor('Auto Cut', '#f59e0b', '#d97706');
-    const autoconfig = makeCursor('Auto Config', '#06b6d4', '#0891b2');
-    const editing = makeCursor('Editing', '#8b5cf6', '#7538e3');
+    const autocut = makeCursor('Cutting', '#f59e0b', '#d97706');
+    const autoconfig = makeCursor('Config', '#06b6d4', '#0891b2');
+    const editing = makeCursor('Editing', '#3b82f6', '#2563eb');
+    const subtitles = makeCursor('Subtitles', '#a855f7', '#7e22ce');
     const judging = makeCursor('Judging', '#10b981', '#067d4c');
 
     document.body.appendChild(layer);
 
     let alive = true;
     let moveBoost = 0.28;
-    const all = [viewing, autocut, autoconfig, editing, judging];
+    const all = [viewing, autocut, autoconfig, editing, subtitles, judging];
     const tick = () => {
       if (!alive) return;
       for (const c of all) {
@@ -683,6 +684,7 @@
       autocut,
       autoconfig,
       editing,
+      subtitles,
       judging,
       hideAll() {
         for (const c of all) c.hide();
@@ -1656,7 +1658,7 @@
     if (!sourceUrl) {
       if (!primaryVideo.asset?.url) throw new Error('No video file available to upload to OpusClip');
       debrief.setStatus('OpusClip · Uploading…');
-      cursors.editing.setLabel('Editing · Uploading to Opus');
+      cursors.editing.setLabel('Editing');
       cursors.rippleClick(st0.left + st0.width * 0.5, st0.top + st0.height * 0.5, '#8b5cf6');
 
       const blob = await fetch(primaryVideo.asset.url).then((r) => r.blob());
@@ -1674,7 +1676,7 @@
 
     debrief.setStatus('OpusClip · Creating Project…');
     cursors.autoconfig.setTarget(inspPt.x, inspPt.y);
-    cursors.autoconfig.setLabel('Auto Config · Opus Template');
+    cursors.autoconfig.setLabel('Config');
     cursors.autoconfig.show();
     cursors.rippleClick(inspPt.x, inspPt.y, '#06b6d4');
 
@@ -1725,7 +1727,7 @@
       clips = Array.isArray(pollJson.clips) ? pollJson.clips : [];
 
       debrief.setStatus(`OpusClip · ${stage}`);
-      cursors.editing.setLabel(`OpusClip · ${stage}`);
+      cursors.editing.setLabel('Editing');
       if (clips.length > 0 && clips.some((c) => c.uriForExport || c.uriForPreview)) break;
       if (/fail|error/i.test(String(stage))) {
         throw new Error(pObj.failReason || pObj.error || `OpusClip job failed (${stage})`);
@@ -1751,7 +1753,7 @@
     const assetRemoteUrl = bestClip.uriForExport || bestClip.uriForPreview;
     if (assetRemoteUrl && typeof api.aa === 'function' && typeof api.Os === 'function' && typeof api.zw === 'function') {
       debrief.setStatus('OpusClip · Importing MP4…');
-      cursors.editing.setLabel('Editing · Importing Opus Clip');
+      cursors.editing.setLabel('Editing');
       const vidResp = await fetch(`/api/opus/proxy?url=${encodeURIComponent(assetRemoteUrl)}`);
       if (vidResp.ok) {
         const mp4Blob = await vidResp.blob();
@@ -2028,10 +2030,8 @@
                   lastThinkMs = nowMs;
                   recentSpots.push({ x: gazeX, y: gazeY, ms: nowMs });
                   cursors.rippleClick(vx, vy, '#e85336');
-                  cursors.viewing.setLabel('Viewing · Thinking…');
-                } else {
-                  cursors.viewing.setLabel(frame.greenObj ? 'Viewing · Object' : `Viewing · 1× Arrow (${viewSpeed}× Vid)`);
                 }
+                cursors.viewing.setLabel('Viewing');
               }
 
               const nowMs2 = performance.now();
@@ -2128,9 +2128,9 @@
             const s = silentSpans[i];
             const pt = getTimelinePoint(winId, vStart, origDur, vStart + s.start, 'video');
             cursors.autocut.setTarget(pt.x, pt.y);
-            cursors.autocut.setLabel('Auto Cut · Thinking…');
+            cursors.autocut.setLabel('Cutting');
             await cursors.waitArrival(cursors.autocut, pt.x, pt.y, Math.max(55, Math.round(cutWait * 0.7)), 320);
-            cursors.autocut.setLabel(`Auto Cut · 0 talking (${(s.end - s.start).toFixed(1)}s)`);
+            cursors.autocut.setLabel('Cutting');
             cursors.rippleClick(pt.x, pt.y, '#f59e0b');
             await sleep(cutWait);
           }
@@ -2571,14 +2571,14 @@
 
         const inspPt = getInspectorPoint();
         const opWait = 105;
-        const runConfigHandoff = async (label) => {
+        const runConfigHandoff = async () => {
           if (!agentConfig.autoconfig) return;
-          cursors.editing.setLabel('Editing · Wait');
+          cursors.editing.setLabel('Editing');
           cursors.autoconfig.setTarget(inspPt.x, inspPt.y);
-          cursors.autoconfig.setLabel('Auto Config · Thinking…');
+          cursors.autoconfig.setLabel('Config');
           cursors.autoconfig.show();
           await sleep(opWait);
-          cursors.autoconfig.setLabel(`Auto Config · ${label}`);
+          cursors.autoconfig.setLabel('Config');
           cursors.rippleClick(inspPt.x, inspPt.y, '#06b6d4');
           await sleep(Math.max(40, Math.round(opWait * 0.85)));
           cursors.autoconfig.hide();
@@ -2587,6 +2587,7 @@
         if (agentConfig.editing) {
           const edStartPt = getTimelinePoint(winId, vStart, dur, vStart, 'camera');
           cursors.editing.snapTo(edStartPt.x, edStartPt.y);
+          cursors.editing.setLabel('Editing');
           cursors.editing.show();
           cursors.autoconfig.snapTo(inspPt.x, inspPt.y);
 
@@ -2597,14 +2598,14 @@
             scrollTimelineToTime(op.t);
             const tlPt = getTimelinePoint(winId, vStart, dur, op.t, rowHint);
             cursors.editing.setTarget(tlPt.x, tlPt.y);
-            cursors.editing.setLabel('Editing · Thinking…');
+            cursors.editing.setLabel('Editing');
             await cursors.waitArrival(cursors.editing, tlPt.x, tlPt.y, Math.max(45, Math.round(opWait * 0.6)), 300);
             api.jr(op.focusT);
 
             if (op.kind === 'cam') {
               const ed = op.ed;
-              cursors.editing.setLabel(`Editing · +Zoom ${ed.zoom}×`);
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const target = ed.style === 'hook'
                 ? { x: primaryVideo.x, y: primaryVideo.y }
                 : mapSubjectToCamera(primaryVideo, ed.aimX, ed.aimY, ed.zoom);
@@ -2612,27 +2613,27 @@
               if (camBlk) {
                 registerBlk(camBlk);
                 camBlk.duration = ed.transDur;
-                await runConfigHandoff(`Zoom ${ed.zoom}×`);
+                await runConfigHandoff();
                 if (api.Kt(camBlk)) api.rG(camBlk, { zoom: ed.zoom, x: target.x, y: target.y });
                 if (ed.isSnap && typeof api.IV === 'function') api.IV(camBlk, true);
                 api.EV(proj, camBlk.id);
               }
             } else if (op.kind === 'motionBlur') {
-              cursors.editing.setLabel('Editing · +Blur');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const mbBlk = api.ds('motionBlur', op.t);
               if (mbBlk) {
                 registerBlk(mbBlk);
                 mbBlk.duration = op.dur;
-                await runConfigHandoff(`Motion Blur ${Math.round(op.shutter * 1000)}ms`);
+                await runConfigHandoff();
                 mbBlk.shutter = op.shutter;
                 mbBlk.maxPx = op.maxPx;
                 if (api.Kt(mbBlk)) api.rG(mbBlk, { shutter: op.shutter, maxPx: op.maxPx });
                 api.EV(proj, mbBlk.id);
               }
             } else if (op.kind === 'textClip' && primaryVideo.comp && typeof api.Hj === 'function') {
-              cursors.editing.setLabel('Editing · +Hook Text');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const tClip = api.Hj(primaryVideo.comp, 'text', Math.max(0, op.t - vStart));
               if (tClip) {
                 tClip._aiEdit = true;
@@ -2649,11 +2650,11 @@
                   shadow: true,
                 };
                 if (typeof api.Ds === 'function') api.Ds(primaryVideo.comp);
-                await runConfigHandoff('Title Callout');
+                await runConfigHandoff();
               }
             } else if (op.kind === 'focus') {
-              cursors.editing.setLabel('Editing · +DOF Focus');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const focBlk = api.ds('camFocus', op.t);
               if (focBlk) {
                 registerBlk(focBlk);
@@ -2662,11 +2663,11 @@
                 focBlk.maxBlur = 16;
                 if (api.Kt(focBlk)) api.rG(focBlk, { strength: 4.8, maxBlur: 16, dolly: 0 });
                 api.EV(proj, focBlk.id);
-                await runConfigHandoff('Depth Focus');
+                await runConfigHandoff();
               }
             } else if (op.kind === 'adjustPop' && primaryVideo.comp && typeof api.Hj === 'function') {
-              cursors.editing.setLabel('Editing · +Color Pop');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const adjClip = api.Hj(primaryVideo.comp, 'adjust', Math.max(0, op.t - vStart));
               if (adjClip) {
                 adjClip._aiEdit = true;
@@ -2674,11 +2675,11 @@
                 adjClip.exit = { kind: 'fade', dir: 'auto', duration: op.dur * 0.85 };
                 adjClip.effects = { brightness: 1.24, contrast: 1.18, saturate: 1.14, hueRotate: 0, blur: 0, grayscale: 0, strength: 0.9 };
                 if (typeof api.Ds === 'function') api.Ds(primaryVideo.comp);
-                await runConfigHandoff('Exposure Accent');
+                await runConfigHandoff();
               }
             } else if (op.kind === 'shake') {
-              cursors.editing.setLabel('Editing · +Impact');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const shakeBlk = api.ds('camNoise', op.t);
               if (shakeBlk) {
                 registerBlk(shakeBlk);
@@ -2687,14 +2688,14 @@
                 shakeBlk.easeOut = 0.24;
                 const str = round2(1.9 + op.energy * 1.1);
                 const jit = round2(0.40 + op.energy * 0.28);
-                await runConfigHandoff(`Shake ${str}px`);
+                await runConfigHandoff();
                 shakeBlk.noise = { ...(shakeBlk.noise || api.lf), strength: str, smooth: 0.55, x: 0.9, y: 0.75, jitter: jit, jitterRate: 11, breathe: 0.5, zoom: 0.28, seed: 11 + idx };
                 if (api.Kt(shakeBlk)) api.rG(shakeBlk, { strength: str, jitter: jit, breathe: 0.5 });
                 api.EV(proj, shakeBlk.id);
               }
             } else if (op.kind === 'lens') {
-              cursors.editing.setLabel('Editing · +Focus');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const lensBlk = api.ds('camLens', op.t);
               if (lensBlk) {
                 registerBlk(lensBlk);
@@ -2702,14 +2703,14 @@
                 lensBlk.atAnyZoom = true;
                 lensBlk.easeIn = 0.16;
                 lensBlk.easeOut = 0.26;
-                await runConfigHandoff(`Vignette ${Math.round(op.vig * 100)}%`);
+                await runConfigHandoff();
                 lensBlk.lens = { ...(proj.lens || {}), distortion: 0, aberration: 0, edgeBlur: 0, vignette: op.vig, vignetteSize: 0.58, halation: 0.05 };
                 if (api.Kt(lensBlk)) api.rG(lensBlk, { distortion: 0, edgeBlur: 0, vignette: op.vig });
                 api.EV(proj, lensBlk.id);
               }
             } else if (op.kind === 'circle') {
-              cursors.editing.setLabel('Editing · +Red Circle');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const circBlk = api.ds('circle', op.t);
               if (circBlk) {
                 registerBlk(circBlk);
@@ -2721,11 +2722,11 @@
                 circBlk.y = ringTarget.y;
                 circBlk.width = 0.22;
                 circBlk.height = 0.24;
-                await runConfigHandoff(`Circle · ${op.label}`);
+                await runConfigHandoff();
               }
             } else if (op.kind === 'arrowPtr') {
-              cursors.editing.setLabel('Editing · +Pointer');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#8b5cf6');
+              cursors.editing.setLabel('Editing');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
               const arrBlk = api.ds('arrow', op.t);
               if (arrBlk) {
                 registerBlk(arrBlk);
@@ -2735,28 +2736,42 @@
                 arrBlk.toY = tgt.y;
                 arrBlk.x = clamp(tgt.x > 0.5 ? tgt.x - 0.16 : tgt.x + 0.16, 0.12, 0.88);
                 arrBlk.y = clamp(tgt.y > 0.5 ? tgt.y - 0.12 : tgt.y + 0.12, 0.12, 0.88);
-                await runConfigHandoff(`Arrow · ${op.label}`);
+                await runConfigHandoff();
               }
             }
             debrief.markApplied(`op_${idx}`);
           }
 
-          // Subtitles step (Opus Clip style)
+          cursors.editing.hide();
+          cursors.autoconfig.hide();
+
+          // Dedicated Purple Subtitles Agent!
           if (selectedCaptionStyle !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
-            const subPt = getTimelinePoint(winId, vStart, dur, vStart + dur * 0.35, 'actions');
-            cursors.editing.setTarget(subPt.x, subPt.y);
-            cursors.editing.setLabel(`Editing · ${CAPTION_PRESETS[selectedCaptionStyle].label}`);
-            await sleep(opWait);
+            const subPt = getTimelinePoint(winId, vStart, dur, vStart + dur * 0.25, 'actions');
+            const capSt = getStageRect();
+            const capStageX = capSt.left + capSt.width * 0.50;
+            const capStageY = capSt.top + capSt.height * 0.84;
+            cursors.subtitles.snapTo(subPt.x, subPt.y);
+            cursors.subtitles.setLabel('Subtitles');
+            cursors.subtitles.show();
+            cursors.subtitles.setTarget(subPt.x, subPt.y);
+            await cursors.waitArrival(cursors.subtitles, subPt.x, subPt.y, 90, 320);
+            cursors.rippleClick(subPt.x, subPt.y, '#a855f7');
             const subCount = createOpusSubtitles(api, primaryVideo, mappedWords, selectedCaptionStyle, customCaptionOverride);
             if (subCount > 0) {
-              await runConfigHandoff(CAPTION_PRESETS[selectedCaptionStyle].label);
+              cursors.subtitles.setTarget(capStageX, capStageY);
+              await cursors.waitArrival(cursors.subtitles, capStageX, capStageY, 90, 340);
+              cursors.rippleClick(capStageX, capStageY, '#a855f7');
+              await sleep(160);
               debrief.markApplied('subtitles');
             }
+            cursors.subtitles.hide();
           }
         }
 
         cursors.editing.hide();
         cursors.autoconfig.hide();
+        cursors.subtitles.hide();
 
         if (activeRunCancelled) {
           api.jr(vStart);
@@ -2787,9 +2802,9 @@
             const tgtX = stRect.left + normX * stRect.width;
             const tgtY = stRect.top + normY * stRect.height;
             cursors.judging.setTarget(tgtX, tgtY);
-            cursors.judging.setLabel(`Judging · ${fmtTime(bStart - vStart)}`);
+            cursors.judging.setLabel('Judging');
             await cursors.waitArrival(cursors.judging, tgtX, tgtY, Math.max(60, Math.round(jWait * 0.65)), 340);
-            cursors.judging.setLabel('Judging · Thinking…');
+            cursors.judging.setLabel('Judging');
             cursors.rippleClick(tgtX, tgtY, '#10b981');
             await sleep(jWait);
 
@@ -2797,7 +2812,7 @@
             const rowHint = (blk.type === 'circle' || blk.type === 'text') ? 'actions' : 'camera';
             const blkPt = getBlockElementCenter(blk.id, bStart) || getTimelinePoint(winId, vStart, dur, bStart, rowHint);
             cursors.judging.setTarget(blkPt.x, blkPt.y);
-            cursors.judging.setLabel(`Judging · ${blk.type}`);
+            cursors.judging.setLabel('Judging');
             await cursors.waitArrival(cursors.judging, blkPt.x, blkPt.y, Math.max(60, Math.round(jWait * 0.65)), 340);
             cursors.rippleClick(blkPt.x, blkPt.y, '#10b981');
             await sleep(Math.max(55, Math.round(jWait * 0.85)));
@@ -2829,10 +2844,10 @@
               api.jr(iss.time);
               const tPt = (iss.block && getBlockElementCenter(iss.block.id, iss.time)) || getTimelinePoint(winId, vStart, dur, iss.time, rowHint);
               cFix.editing.setTarget(tPt.x, tPt.y);
-              cFix.editing.setLabel('Editing · Thinking…');
+              cFix.editing.setLabel('Editing');
               await cFix.waitArrival(cFix.editing, tPt.x, tPt.y, 120, 340);
-              cFix.editing.setLabel('Editing · Fixing');
-              cFix.rippleClick(tPt.x, tPt.y, '#8b5cf6');
+              cFix.editing.setLabel('Editing');
+              cFix.rippleClick(tPt.x, tPt.y, '#3b82f6');
               await sleep(140);
 
               if (iss.type === 'add_mb' && iss.block) {
