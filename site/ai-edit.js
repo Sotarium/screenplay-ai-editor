@@ -186,6 +186,102 @@
     return source ? { sourceId: source.id, sourceLabel: source.label, intent } : { sourceId: null, sourceLabel: 'No catalog match', intent };
   }
 
+  const BUILTIN_SFX = {
+    whoosh: 'ai-whoosh.wav',
+    pop: 'ai-pop.wav',
+    click: 'ai-click.wav',
+  };
+
+  async function ensureAiSfxMedia(api, kind) {
+    const name = BUILTIN_SFX[kind] || BUILTIN_SFX.pop;
+    const existing = Object.values(api.media || {}).find((m) => m?.name === name && m.kind === 'audio');
+    if (existing) return existing;
+    if (typeof api.aa !== 'function') return null;
+    try {
+      const resp = await fetch(`/sfx/${name}`);
+      if (!resp.ok) return null;
+      const blob = await resp.blob();
+      const media = await api.aa(new File([blob], name, { type: 'audio/wav' }));
+      if (media && typeof api.Os === 'function') api.Os(media);
+      return media || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function addAiAudioClip(api, comp, media, start, volume = 0.34) {
+    if (!comp || !media?.id || media.kind !== 'audio') return null;
+    comp.audioTracks = Math.max(1, Number(comp.audioTracks) || 0);
+    comp.tracks = Math.max(comp.audioTracks + 1, Number(comp.tracks) || 0);
+    const clip = {
+      id: typeof api.ht === 'function' ? api.ht() : `ai-sfx-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      mediaId: media.id,
+      kind: 'audio',
+      track: 0,
+      start: Math.max(0, round3(start)),
+      duration: Math.max(0.05, Number(media.duration) || 0.2),
+      offset: 0,
+      title: `AI SFX · ${String(media.name || 'sound').replace(/\.[^.]+$/, '')}`,
+      theme: 'dark',
+      customColor: '#f59e0b',
+      w: 0,
+      h: 0,
+      rotation: 0,
+      dip: 70,
+      volume: clamp(volume, 0.08, 0.6),
+      muted: false,
+      entrance: { kind: 'fade', dir: 'auto', duration: 0.02 },
+      exit: { kind: 'fade', dir: 'auto', duration: 0.08 },
+      _aiEdit: true,
+      _aiSfx: true,
+    };
+    comp.clips.push(clip);
+    if (typeof api.Ds === 'function') api.Ds(comp);
+    return clip;
+  }
+
+  function chooseMatchingImage(api, text = '') {
+    const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+    const images = Object.values(api.media || {}).filter((m) => m?.kind === 'image');
+    return images
+      .map((m) => ({ media: m, score: words.reduce((n, w) => n + (String(m.name || '').toLowerCase().includes(w) ? 1 : 0), 0) }))
+      .sort((a, b) => b.score - a.score)[0]?.score > 0
+      ? images.find((m) => words.some((w) => String(m.name || '').toLowerCase().includes(w)))
+      : null;
+  }
+
+  function addAiImageClip(api, comp, media, start, duration, aimX, aimY) {
+    if (!comp || !media?.id || media.kind !== 'image') return null;
+    comp.audioTracks = Math.max(1, Number(comp.audioTracks) || 0);
+    comp.tracks = Math.max(comp.audioTracks + 1, Number(comp.tracks) || 0);
+    const clip = {
+      id: typeof api.ht === 'function' ? api.ht() : `ai-image-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      mediaId: media.id,
+      kind: 'image',
+      track: comp.audioTracks,
+      start: Math.max(0, round3(start)),
+      duration: Math.max(0.2, round3(duration)),
+      offset: 0,
+      title: `AI Visual · ${String(media.name || 'image').replace(/\.[^.]+$/, '')}`,
+      theme: 'light',
+      customColor: '#38bdf8',
+      w: media.width || 640,
+      h: media.height || 640,
+      x: clamp(Number(aimX) || 0.5, 0.16, 0.84),
+      y: clamp(Number(aimY) || 0.5, 0.16, 0.84),
+      scale: 0.34,
+      rotation: 0,
+      dip: 70,
+      entrance: { kind: 'fade', dir: 'up', duration: 0.28 },
+      exit: { kind: 'fade', dir: 'down', duration: 0.24 },
+      _aiEdit: true,
+      _aiVisualization: true,
+    };
+    comp.clips.push(clip);
+    if (typeof api.Ds === 'function') api.Ds(comp);
+    return clip;
+  }
+
   function build3DPrompt(spec = {}) {
     const d = aiBrain.threeDPrompting || DEFAULT_BRAIN.threeDPrompting;
     const type = String(spec.template || spec.task || 'trackedText').replace(/\s+/g, '').toLowerCase();
@@ -1583,6 +1679,8 @@
       baseColor: '#ffffff',
       highlightColor: chosenWordColor,
     };
+    proj.subtitleTracks = Array.isArray(proj.subtitleTracks) ? proj.subtitleTracks : [];
+    if (!proj.subtitleTracks.some((t) => t.id === track.id)) proj.subtitleTracks.push(track);
 
     let words = wordChunks || [];
     if (overrideText && overrideText.trim()) {
@@ -1642,6 +1740,8 @@
         text: relWords.map((w) => w.text).join(' '),
         words: relWords,
       });
+      proj.actions = Array.isArray(proj.actions) ? proj.actions : [];
+      if (!proj.actions.some((a) => a.id === subAction.id)) proj.actions.push(subAction);
       count++;
     }
     try { api.Cl(); } catch {}
@@ -2784,6 +2884,38 @@
           }
         }
 
+        // Pro Tool G: sound effects are earned, not sprayed. Only use a real
+        // transient/object/cut moment, space them out, and keep long-form sparse.
+        const sfxHits = [];
+        const sfxGap = isLongForm ? 14.0 : 6.0;
+        const maxSfx = isLongForm ? Math.min(6, Math.max(1, Math.floor(dur / 24))) : Math.min(10, Math.max(2, Math.floor(dur / 8)));
+        const sfxCandidates = scoredObs
+          .filter((s) => s.obs.relT >= 0.45 && s.obs.relT <= dur - 0.25)
+          .map((s) => ({ ...s, worth: (s.obs.matchedObj ? 0.52 : 0) + (s.obs.isCut ? 0.38 : 0) + (s.obs.aWin.isStrongPeak ? 0.34 : s.obs.aWin.isPeak ? 0.16 : 0) + clamp(s.obs.motion * 2.2, 0, 0.18) + (s.isEmpWord ? 0.12 : 0) }))
+          .filter((s) => s.worth >= 0.42)
+          .sort((a, b) => b.worth - a.worth);
+        for (const hit of sfxCandidates) {
+          if (sfxHits.length >= maxSfx || sfxHits.some((t) => Math.abs(t - hit.obs.relT) < sfxGap)) continue;
+          const kind = hit.obs.isCut || hit.obs.aWin.isStrongPeak ? 'whoosh' : hit.obs.matchedObj ? 'click' : 'pop';
+          sfxHits.push(hit.obs.relT);
+          const st = snap(vStart + hit.obs.relT);
+          ops.push({ kind: 'sfx', t: st, focusT: st, sfxKind: kind, volume: round2(clamp(0.18 + hit.worth * 0.22, 0.18, 0.38)), label: `${kind} SFX`, worth: hit.worth });
+        }
+
+        // Pro Tool H: add an image visualization only when the spoken object
+        // has a matching imported image. Otherwise leave the frame clean.
+        const imageHits = [];
+        for (const obs of observations) {
+          if (!obs.matchedObj || obs.matchedObj.worth < 0.78 || obs.relT < 0.8 || obs.relT > dur - 0.8) continue;
+          const nearbyText = mappedWords.filter((w) => Math.abs(w.start - obs.relT) < 0.9).map((w) => w.text).join(' ');
+          const image = chooseMatchingImage(api, `${obs.matchedObj.label} ${nearbyText}`);
+          if (!image || imageHits.some((t) => Math.abs(t - obs.relT) < 8.0)) continue;
+          imageHits.push(obs.relT);
+          const it = snap(vStart + obs.relT + 0.04);
+          ops.push({ kind: 'imageOverlay', t: it, focusT: it, mediaId: image.id, dur: snap(Math.min(1.8, Math.max(0.9, vEnd - it))), aimX: obs.matchedObj.x, aimY: obs.matchedObj.y, label: `Visualize ${obs.matchedObj.label}`, worth: obs.matchedObj.worth });
+          if (imageHits.length >= (isLongForm ? 3 : 5)) break;
+        }
+
         ops.sort((a, b) => a.t - b.t);
 
         const filteredOps = ops.filter((op) => {
@@ -2800,6 +2932,8 @@
           if (op.kind === 'shake') return { label: 'Impact Micro-Shake', reason: 'Top transient vocal accent' };
           if (op.kind === 'circle') return { label: `Red Ring (${op.label})`, reason: 'Matched speech visual highlight' };
           if (op.kind === 'arrowPtr') return { label: `Pointer Arrow (${op.label})`, reason: 'Direct viewer cue to object' };
+          if (op.kind === 'sfx') return { label: `${op.label} · ${Math.round(op.worth * 100)}% worth`, reason: 'Transient/object moment earned a restrained audio accent' };
+          if (op.kind === 'imageOverlay') return { label: op.label, reason: 'Matching imported image correlated with the spoken object; smooth fade in/out' };
           return { label: op.kind, reason: 'Timeline effect' };
         };
 
@@ -2951,7 +3085,7 @@
           for (let idx = 0; idx < filteredOps.length; idx++) {
             if (activeRunCancelled) break;
             const op = filteredOps[idx];
-            const rowHint = (op.kind === 'circle' || op.kind === 'arrowPtr') ? 'actions' : op.kind === 'textClip' || op.kind === 'adjustPop' ? 'video' : 'camera';
+            const rowHint = (op.kind === 'circle' || op.kind === 'arrowPtr') ? 'actions' : op.kind === 'sfx' ? 'audio' : op.kind === 'textClip' || op.kind === 'adjustPop' || op.kind === 'imageOverlay' ? 'video' : 'camera';
             scrollTimelineToTime(op.t);
             const tlPt = getTimelinePoint(winId, vStart, dur, op.t, rowHint);
             cursors.editing.setTarget(tlPt.x, tlPt.y);
@@ -3098,6 +3232,24 @@
                 arrBlk.toY = tgt.y;
                 arrBlk.x = clamp(tgt.x > 0.5 ? tgt.x - 0.16 : tgt.x + 0.16, 0.12, 0.88);
                 arrBlk.y = clamp(tgt.y > 0.5 ? tgt.y - 0.12 : tgt.y + 0.12, 0.12, 0.88);
+                await runConfigHandoff();
+              }
+            } else if (op.kind === 'sfx') {
+              cursors.editing.setLabel('SFX');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#f59e0b');
+              const sfxMedia = await ensureAiSfxMedia(api, op.sfxKind);
+              const sfxClip = addAiAudioClip(api, primaryVideo.comp, sfxMedia, Math.max(0, op.t - vStart), op.volume);
+              if (sfxClip) {
+                registerBlk(sfxClip);
+                await runConfigHandoff();
+              }
+            } else if (op.kind === 'imageOverlay') {
+              cursors.editing.setLabel('Visual');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#38bdf8');
+              const imageMedia = (api.media || {})[op.mediaId];
+              const imageClip = addAiImageClip(api, primaryVideo.comp, imageMedia, Math.max(0, op.t - vStart), op.dur, op.aimX, op.aimY);
+              if (imageClip) {
+                registerBlk(imageClip);
                 await runConfigHandoff();
               }
             }
