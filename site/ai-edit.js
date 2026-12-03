@@ -3667,11 +3667,36 @@
 
   let didInitWorkspace = false;
 
+  function installPausedSeekSync(api) {
+    if (!api?.jr || api.jr.__spPausedSeekSync) return;
+    const originalJr = api.jr;
+    const syncedJr = (targetTime) => {
+      const result = originalJr(targetTime);
+      const t = Number(targetTime);
+      if (!Number.isFinite(t)) return result;
+      requestAnimationFrame(() => {
+        for (const video of document.querySelectorAll('video')) {
+          if (!Number.isFinite(video.duration) || video.duration <= 0) continue;
+          // The editor's native render loop corrects playing videos. The
+          // paused path did not seek them, leaving the canvas on frame zero
+          // while the playhead showed the end of the edit.
+          if (video.paused || Math.abs(video.currentTime - t) > 0.25) {
+            try { video.currentTime = clamp(t, 0, Math.max(0, video.duration - 0.04)); } catch {}
+          }
+        }
+      });
+      return result;
+    };
+    syncedJr.__spPausedSeekSync = true;
+    api.jr = syncedJr;
+  }
+
   function ensureUI() {
     injectStyles();
     hideLogoFallback();
 
     if (!didInitWorkspace && window.__spAi?.project) {
+      installPausedSeekSync(window.__spAi);
       const { videos } = findTimelineVideos(window.__spAi);
       normalizeVideoWorkspace(window.__spAi);
       if (videos.length > 0) {
