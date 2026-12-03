@@ -2004,6 +2004,7 @@
 
   let activeRunRunning = false;
   let activeRunCancelled = false;
+  let activeRunStop = null;
 
   async function runOpusClipPipeline(api, primaryVideo, debrief, cursors, registerBlk) {
     const opusKey = (agentConfig.opusApiKey || '').trim();
@@ -2151,6 +2152,7 @@
 
     if (activeRunRunning) {
       activeRunCancelled = true;
+      try { activeRunStop?.(); } catch {}
       return;
     }
 
@@ -2180,6 +2182,18 @@
 
     const cursors = createAgentCursors();
     let analyzerVideo = null;
+    // Viewing uses a detached analyzer decoder and must not commandeer the
+    // user-facing preview. Stop both immediately when the user presses Stop AI.
+    const pauseUserPreview = () => {
+      try { if (typeof api.Rn === 'function') api.Rn(); } catch {}
+      for (const video of document.querySelectorAll('video')) {
+        try { video.pause(); } catch {}
+      }
+    };
+    activeRunStop = () => {
+      pauseUserPreview();
+      try { analyzerVideo?.pause(); } catch {}
+    };
 
     const prevUserAudio = api.state ? api.state.audio : true;
     const restoreUserPlayback = () => {
@@ -2220,6 +2234,7 @@
 
       api.Cl();
       api.hm();
+      pauseUserPreview();
 
       try {
         for (const act of prevActions) {
@@ -2333,6 +2348,9 @@
           // decoder for each editorial sample; playing while seeking caused
           // intermittent load failures and left the visible preview stalled.
           analyzerVideo.pause();
+          // Native rendering can revive playback after a seek; enforce the
+          // user-facing preview's paused state immediately before Viewing.
+          pauseUserPreview();
           api.jr(vStart);
           scrollTimelineToTime(vStart);
 
@@ -3416,6 +3434,7 @@
       }
       cursors.destroy();
       activeRunRunning = false;
+      activeRunStop = null;
       btn.innerHTML = origHtml;
       positionBtn();
     }
@@ -3482,6 +3501,7 @@
   function toggleAiMenu(aiBtn) {
     if (activeRunRunning) {
       activeRunCancelled = true;
+      try { activeRunStop?.(); } catch {}
       return;
     }
     const existing = document.getElementById(AI_MENU_ID);
