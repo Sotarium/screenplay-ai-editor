@@ -48,6 +48,8 @@
   const saveAgentConfig = () => {
     try { localStorage.setItem('sp_ai_config', JSON.stringify(agentConfig)); } catch {}
   };
+  // Circles are always part of the editorial brain; there is no user toggle for them.
+  agentConfig.redCircles = true;
 
   // Curated Editorial Knowledge Brain + On-Device Reinforcement Training (localStorage.sp_ai_brain)
   const DEFAULT_BRAIN = {
@@ -1398,11 +1400,12 @@
     proj.actions = (proj.actions || []).filter((a) => !a._aiSub && !prevSubIds.has(a.trackId));
     proj.subtitleTracks = (proj.subtitleTracks || []).filter((t) => !t._aiEdit);
 
-    const track = api.k$(preset.place || 'bottom');
+    const track = api.k$('bottom');
     const chosenWordColor = (agentConfig.captionWordColor || preset.textColor || '#fde047').trim();
     track._aiEdit = true;
     track.name = preset.label;
-    track.place = preset.place || 'bottom';
+    track.place = 'bottom';
+    track.hidden = false;
     track.look = preset.look;
     track.textColor = chosenWordColor;
     track.bubbleColor = preset.bubbleColor;
@@ -1472,6 +1475,7 @@
       });
       count++;
     }
+    try { api.Cl(); } catch {}
     return count;
   }
 
@@ -1946,12 +1950,14 @@
         let lastThinkMs = -99999;
         const recentSpots = [];
         const focalZones = (fx, fy) => [
-          { x: clamp(fx, 0.28, 0.64), y: clamp(fy, 0.24, 0.44) },
-          { x: clamp(fx - 0.06, 0.26, 0.64), y: 0.54 },
-          { x: clamp(fx + 0.08, 0.28, 0.66), y: 0.42 },
-          { x: 0.46, y: 0.34 },
-          { x: 0.54, y: 0.48 },
-          { x: 0.38, y: 0.44 },
+          { x: clamp(fx, 0.08, 0.92), y: clamp(fy, 0.08, 0.90) },
+          { x: clamp(fx - 0.18, 0.08, 0.92), y: clamp(fy + 0.16, 0.08, 0.90) },
+          { x: clamp(fx + 0.18, 0.08, 0.92), y: clamp(fy - 0.16, 0.08, 0.90) },
+          { x: 0.12, y: 0.16 },
+          { x: 0.88, y: 0.20 },
+          { x: 0.16, y: 0.82 },
+          { x: 0.84, y: 0.80 },
+          { x: 0.50, y: 0.50 },
         ];
         const pruneSpots = (nowMs) => {
           while (recentSpots.length && nowMs - recentSpots[0].ms > 14000) recentSpots.shift();
@@ -2024,10 +2030,12 @@
                 const stRect = getStageRect();
                 pruneSpots(nowMs);
                 const useSalient = frame.motion > 0.04;
-                let gazeX = frame.hasOffCenterObject ? (frame.objX * 0.6 + smoothX * 0.4) : useSalient ? (frame.salientX * 0.45 + smoothX * 0.55) : smoothX;
-                let gazeY = frame.hasOffCenterObject ? (frame.objY * 0.6 + smoothY * 0.4) : useSalient ? (frame.salientY * 0.45 + smoothY * 0.55) : smoothY;
-                gazeX = clamp(gazeX, 0.24, 0.68);
-                gazeY = clamp(gazeY, 0.22, 0.66);
+                const roamX = 0.50 + Math.sin(stepIdx * 0.71) * 0.38;
+                const roamY = 0.50 + Math.cos(stepIdx * 0.53) * 0.36;
+                let gazeX = frame.hasOffCenterObject ? (frame.objX * 0.58 + smoothX * 0.22 + roamX * 0.20) : useSalient ? (frame.salientX * 0.42 + smoothX * 0.28 + roamX * 0.30) : (smoothX * 0.50 + roamX * 0.50);
+                let gazeY = frame.hasOffCenterObject ? (frame.objY * 0.58 + smoothY * 0.22 + roamY * 0.20) : useSalient ? (frame.salientY * 0.42 + smoothY * 0.28 + roamY * 0.30) : (smoothY * 0.50 + roamY * 0.50);
+                gazeX = clamp(gazeX, 0.06, 0.94);
+                gazeY = clamp(gazeY, 0.06, 0.94);
                 if (minSpotDist(gazeX, gazeY) < 0.16) {
                   let bestZone = null;
                   let bestClear = -1;
@@ -2039,8 +2047,8 @@
                     }
                   }
                   if (bestZone) {
-                    gazeX = clamp(bestZone.x, 0.24, 0.68);
-                    gazeY = clamp(bestZone.y, 0.22, 0.66);
+                    gazeX = clamp(bestZone.x, 0.06, 0.94);
+                    gazeY = clamp(bestZone.y, 0.06, 0.94);
                   }
                 }
                 const vx = stRect.left + gazeX * stRect.width;
@@ -2574,7 +2582,6 @@
         ops.sort((a, b) => a.t - b.t);
 
         const filteredOps = ops.filter((op) => {
-          if ((op.kind === 'circle' || op.kind === 'arrowPtr') && !agentConfig.redCircles) return false;
           if (agentConfig.editIntensity === 'clean' && (op.kind === 'shake' || op.kind === 'adjustPop')) return false;
           return true;
         });
@@ -2947,9 +2954,6 @@
             <button type="button" class="sp-seg-btn ${agentConfig.format === 'longform' ? 'active' : ''}" data-format="longform">Long-form</button>
           </div>
           ${agentConfig.format === 'longform' ? `
-          <div style="margin-top:7px;font-size:10px;line-height:1.35;color:#a1a1aa">
-            Chapters, calmer reframes, proof B-roll cues, phrase captions, and fewer impact effects.
-          </div>
           <div class="sp-am-row" style="margin-top:8px">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="longFormChapters" ${agentConfig.longFormChapters ? 'checked' : ''}/>Chapter cues</label>
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="longFormBrollPrompts" ${agentConfig.longFormBrollPrompts ? 'checked' : ''}/>B-roll cues</label>
@@ -2969,16 +2973,12 @@
         <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="autocut" ${agentConfig.autocut ? 'checked' : ''}/>Auto Cut</label>
-            <div class="sp-seg" style="margin-top:0">
-              ${[0.5, 0.75, 1.2].map((ms) => `<button type="button" class="sp-seg-btn ${Number(agentConfig.minSilence) === ms ? 'active' : ''}" data-sil="${ms}">${ms}s</button>`).join('')}
-            </div>
           </div>
         </div>
 
         <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="editing" ${agentConfig.editing ? 'checked' : ''}/>Editing</label>
-            <label class="sp-am-lbl" style="font-size:10.5px;color:var(--ui-ink-2,#a1a1aa)">Circles<input type="checkbox" class="sp-sw" data-key="redCircles" ${agentConfig.redCircles ? 'checked' : ''}/></label>
           </div>
           <div class="sp-seg">
             ${[['clean', 'Clean'], ['balanced', 'Balanced'], ['hyper', 'Tight']].map(([k, lbl]) => `<button type="button" class="sp-seg-btn ${agentConfig.editIntensity === k ? 'active' : ''}" data-int="${k}">${lbl}</button>`).join('')}
@@ -3056,13 +3056,6 @@
       menu.querySelectorAll('[data-speed]').forEach((b) => {
         b.addEventListener('click', () => {
           agentConfig.viewingSpeed = Number(b.dataset.speed);
-          saveAgentConfig();
-          render();
-        });
-      });
-      menu.querySelectorAll('[data-sil]').forEach((b) => {
-        b.addEventListener('click', () => {
-          agentConfig.minSilence = Number(b.dataset.sil);
           saveAgentConfig();
           render();
         });
