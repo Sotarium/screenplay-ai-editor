@@ -48,6 +48,82 @@
     try { localStorage.setItem('sp_ai_config', JSON.stringify(agentConfig)); } catch {}
   };
 
+  // Curated Editorial Knowledge Brain + On-Device Reinforcement Training (localStorage.sp_ai_brain)
+  const DEFAULT_BRAIN = {
+    runsTrained: 0,
+    goodEdits: 0,
+    targetCutsPerMin: 9.5,
+    zoomDepthScale: 1.0,
+    leadAnticipationSec: 0.09,
+    minBeatSec: 4.8,
+    maxCalmHoldSec: 12.0,
+    effectWeights: {
+      panShift: 1.18,
+      reframe: 1.14,
+      jumpCut: 0.92,
+      escalate: 0.88,
+      textHook: 1.15,
+      dofFocus: 0.95,
+      adjustPop: 0.85,
+      microShake: 0.55,
+    },
+    lastEditMetrics: null,
+  };
+  let aiBrain = { ...DEFAULT_BRAIN, effectWeights: { ...DEFAULT_BRAIN.effectWeights } };
+  try {
+    const sb = JSON.parse(localStorage.getItem('sp_ai_brain') || 'null');
+    if (sb && typeof sb === 'object') {
+      aiBrain = {
+        ...DEFAULT_BRAIN,
+        ...sb,
+        effectWeights: { ...DEFAULT_BRAIN.effectWeights, ...(sb.effectWeights || {}) },
+      };
+    }
+  } catch {}
+  const saveAiBrain = () => {
+    try { localStorage.setItem('sp_ai_brain', JSON.stringify(aiBrain)); } catch {}
+  };
+
+  function trainAiBrain(signal, metrics = null) {
+    aiBrain.runsTrained = (aiBrain.runsTrained || 0) + 1;
+    if (metrics) aiBrain.lastEditMetrics = metrics;
+
+    if (signal === 'good') {
+      aiBrain.goodEdits = (aiBrain.goodEdits || 0) + 1;
+      if (metrics?.cutsPerMin) {
+        aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 0.72 + metrics.cutsPerMin * 0.28, 5, 16));
+      }
+      if (metrics?.usedStyles) {
+        for (const st of metrics.usedStyles) {
+          if (aiBrain.effectWeights[st] != null) aiBrain.effectWeights[st] = round2(clamp(aiBrain.effectWeights[st] + 0.06, 0.35, 1.8));
+        }
+      }
+    } else if (signal === 'too_spammy') {
+      aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 0.78, 4.5, 14));
+      aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec * 1.24, 3.2, 10.5));
+      aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec * 1.18, 8.0, 20.0));
+      aiBrain.effectWeights.microShake = round2(clamp(aiBrain.effectWeights.microShake * 0.72, 0.2, 1.4));
+      aiBrain.effectWeights.jumpCut = round2(clamp(aiBrain.effectWeights.jumpCut * 0.85, 0.35, 1.4));
+    } else if (signal === 'too_boring') {
+      aiBrain.targetCutsPerMin = round2(clamp(aiBrain.targetCutsPerMin * 1.22, 6, 18));
+      aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec * 0.84, 2.8, 8.0));
+      aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec * 0.85, 6.0, 14.0));
+      aiBrain.zoomDepthScale = round2(clamp(aiBrain.zoomDepthScale + 0.08, 0.75, 1.35));
+      aiBrain.effectWeights.panShift = round2(clamp(aiBrain.effectWeights.panShift + 0.12, 0.4, 1.8));
+      aiBrain.effectWeights.textHook = round2(clamp(aiBrain.effectWeights.textHook + 0.10, 0.4, 1.8));
+    } else if (signal === 'auto_judge' && metrics) {
+      if (metrics.cutsPerMin > 16) {
+        aiBrain.minBeatSec = round2(clamp(aiBrain.minBeatSec + 0.6, 3.2, 9.5));
+      } else if (metrics.syncPct < 55) {
+        aiBrain.leadAnticipationSec = round2(clamp(aiBrain.leadAnticipationSec + 0.02, 0.05, 0.15));
+      }
+      if (metrics.tailReachPct < 75) {
+        aiBrain.maxCalmHoldSec = round2(clamp(aiBrain.maxCalmHoldSec - 0.8, 7.5, 15.0));
+      }
+    }
+    saveAiBrain();
+  }
+
   const CAPTION_PRESETS = {
     opus_bold: {
       id: 'opus_bold',
@@ -1555,22 +1631,31 @@
       });
     }
 
-    // Dynamic weighted score from actual measurements (52..99)
+    // Dynamic weighted score calibrated to human-grade creator pacing (target from trained aiBrain!)
     const cutsPerMin = (camBlocks.length / dur) * 60;
-    const pacingScore = clamp(25 - Math.abs(cutsPerMin - 26) * 0.7, 8, 25);
+    const idealCpm = aiBrain.targetCutsPerMin || 9.5;
+    const pacingScore = clamp(25 - Math.abs(cutsPerMin - idealCpm) * 1.05, 8, 25);
     const syncScore = Math.round((syncPct / 100) * 28);
-    const spreadScore = Math.round(clamp(tailReachPct / 92, 0.15, 1) * 25);
-    const varietyScore = Math.round(clamp(zoomSpan / 0.55, 0.2, 1) * 14);
-    const blurBonus = fastRamps ? Math.round((blurredRamps / fastRamps) * 8) : 6;
+    const spreadScore = Math.round(clamp(tailReachPct / 90, 0.15, 1) * 25);
+    const varietyScore = Math.round(clamp(zoomSpan / 0.48, 0.2, 1) * 14);
+    const blurBonus = fastRamps ? Math.round((blurredRamps / fastRamps) * 8) : 7;
     const penalty = issues.filter((i) => i.type !== 'polish').length * 3;
     const score = clamp(Math.round(pacingScore + syncScore + spreadScore + varietyScore + blurBonus - penalty), 48, 98);
 
-    const summaryLine = `Sync ${syncPct}% · Tail reach ${tailReachPct}% · Zoom range ${minZ.toFixed(2)}×–${maxZ.toFixed(2)}× (${Math.round(cutsPerMin)} moves/min)`;
+    const runMetrics = {
+      cutsPerMin: round2(cutsPerMin),
+      syncPct,
+      tailReachPct,
+      usedStyles: camBlocks.map((b) => b.style || 'punch'),
+    };
+    trainAiBrain('auto_judge', runMetrics);
+
+    const summaryLine = `Sync ${syncPct}% · Tail ${tailReachPct}% · Zoom ${minZ.toFixed(2)}×–${maxZ.toFixed(2)}× (${cutsPerMin.toFixed(1)}/min vs target ${idealCpm}/min)`;
     if (!issues.length) {
       issues.push({
         type: 'polish',
         time: primaryVideo.start + Math.min(dur * 0.5, 2.0),
-        desc: `${summaryLine} — strong full-length pacing & clean cuts.`,
+        desc: `${summaryLine} — balanced story pacing & clean cuts.`,
       });
     }
 
@@ -1579,11 +1664,12 @@
     gui = document.createElement('div');
     gui.id = JUDGE_GUI_ID;
 
+    let trainedMsg = '';
     const renderGui = (curScore, curIssues, fixed) => {
       gui.innerHTML = `
         <div class="sp-jg-head">
           <div class="sp-jg-title">
-            <span>Judging Review</span>
+            <span>Judging Review · Brain #${aiBrain.runsTrained}</span>
             <span class="sp-jg-score" style="background:rgba(255,255,255,0.09);color:#f4f4f5">${curScore}/100</span>
           </div>
           <button type="button" class="sp-jg-close" title="Close">×</button>
@@ -1591,14 +1677,27 @@
         <div class="sp-jg-body">
           <div class="sp-jg-item" style="color:#a1a1aa">${summaryLine}</div>
           ${curIssues.map((it) => `<div class="sp-jg-item">${it.desc}</div>`).join('')}
+          <div style="display:flex;gap:5px;padding-top:4px;flex-wrap:wrap">
+            <button type="button" class="sp-db-btn" style="padding:3px 7px;border:1px solid rgba(255,255,255,0.12);border-radius:5px;background:rgba(255,255,255,0.05);color:#e4e4e7;font-size:10.5px;cursor:pointer" data-train="good">Good (+Reinforce)</button>
+            <button type="button" class="sp-db-btn" style="padding:3px 7px;border:1px solid rgba(255,255,255,0.12);border-radius:5px;background:rgba(255,255,255,0.05);color:#e4e4e7;font-size:10.5px;cursor:pointer" data-train="too_spammy">Too Busy (-Calm)</button>
+            <button type="button" class="sp-db-btn" style="padding:3px 7px;border:1px solid rgba(255,255,255,0.12);border-radius:5px;background:rgba(255,255,255,0.05);color:#e4e4e7;font-size:10.5px;cursor:pointer" data-train="too_boring">Too Static (+Dynamic)</button>
+          </div>
+          ${trainedMsg ? `<div style="font-size:10.5px;color:#34d399;padding-top:2px">${trainedMsg}</div>` : ''}
         </div>
         <div class="sp-jg-foot">
           ${fixed
             ? `<span style="font-size:11px;color:#e4e4e7;font-weight:600">✓ Fixes applied</span>`
-            : `<button type="button" class="k-btn primary sm sp-tell-edit"><span class="press-body">${PLAY_TRI_SVG}<span>Tell Edit Agent</span></span></button>`}
+            : `<button type="button" class="k-btn primary sm sp-tell-edit"><span class="press-body"><span>Tell Edit Agent</span></span></button>`}
         </div>
       `;
       gui.querySelector('.sp-jg-close')?.addEventListener('click', () => gui.remove());
+      gui.querySelectorAll('[data-train]').forEach((tb) => {
+        tb.addEventListener('click', () => {
+          trainAiBrain(tb.dataset.train, runMetrics);
+          trainedMsg = `Brain updated (#${aiBrain.runsTrained}) — target ${aiBrain.targetCutsPerMin}/min, hold ${aiBrain.minBeatSec}s`;
+          renderGui(curScore, curIssues, fixed);
+        });
+      });
       const tellBtn = gui.querySelector('.sp-tell-edit');
       if (tellBtn) {
         tellBtn.addEventListener('click', async () => {
@@ -2399,9 +2498,12 @@
           return { obs, score, nearWord, isEmpWord, isPhraseStart };
         });
 
-        // Select ONLY authentic editorial transition beats (~4-9 camera moves/min, aligned to sentence boundaries/peaks!)
-        const minCadence = agentConfig.editIntensity === 'hyper' ? 3.2 : agentConfig.editIntensity === 'clean' ? 8.5 : 5.4;
-        const maxHold = agentConfig.editIntensity === 'hyper' ? 7.5 : agentConfig.editIntensity === 'clean' ? 16.0 : 11.5;
+        // Select ONLY authentic editorial transition beats steered by learned aiBrain grammar (~5-12 moves/min)
+        const brainCadence = clamp(aiBrain.minBeatSec || 4.8, 2.8, 10.5);
+        const minCadence = agentConfig.editIntensity === 'hyper' ? Math.max(2.6, brainCadence * 0.68) : agentConfig.editIntensity === 'clean' ? brainCadence * 1.55 : brainCadence;
+        const maxHold = agentConfig.editIntensity === 'hyper' ? Math.max(6.2, aiBrain.maxCalmHoldSec * 0.65) : agentConfig.editIntensity === 'clean' ? aiBrain.maxCalmHoldSec * 1.4 : (aiBrain.maxCalmHoldSec || 12.0);
+        const zScale = aiBrain.zoomDepthScale || 1.0;
+        const leadAnticipate = aiBrain.leadAnticipationSec || 0.09;
 
         // If transcript phrases exist, map each observation to whether it sits cleanly at a phrase/sentence onset!
         const candidates = scoredObs
@@ -2463,12 +2565,13 @@
 
         let curZoom = hookZoom;
         let lastCamT = 0;
+        let lastStyle = 'hook';
         let snapCount = 0;
         let sideSign = 1;
 
         for (const item of picked) {
           const obs = item.obs;
-          if (obs.relT - lastCamT < 2.2) continue;
+          if (obs.relT - lastCamT < Math.max(2.0, minCadence * 0.55)) continue;
 
           let nextZoom = curZoom;
           let transDur = 0.24;
@@ -2476,53 +2579,63 @@
           let style = 'reframe';
           let aimX = obs.subjX;
           let aimY = obs.subjY;
+          let reasonTag = 'Emphasis accent';
 
           if (obs.matchedObj) {
-            nextZoom = round2(clamp(wideZoom + 0.50 + obs.matchedObj.worth * 0.24, 1.50, 1.84));
+            nextZoom = round2(clamp(wideZoom + (0.48 + obs.matchedObj.worth * 0.22) * zScale, 1.46, 1.84));
             aimX = obs.matchedObj.x;
             aimY = obs.matchedObj.y;
             style = 'objectZoom';
             transDur = snap(0.24);
+            reasonTag = `PROOF_OBJECT · Spotlight "${obs.matchedObj.label}"`;
           } else if (item.isCalmReframe) {
             // Smooth slow cinematic drift instead of jerky jump!
-            nextZoom = curZoom > wideZoom + 0.22 ? wideZoom : round2(clamp(wideZoom + 0.16, 1.12, 1.28));
+            nextZoom = curZoom > wideZoom + 0.20 ? wideZoom : round2(clamp(wideZoom + 0.14 * zScale, 1.10, 1.26));
             style = 'reframe';
-            transDur = snap(2.6);
+            transDur = snap(2.8);
+            reasonTag = 'EXPOSITION_HOLD · Smooth breathing push';
           } else if (obs.isCut) {
-            nextZoom = curZoom > wideZoom + 0.15 ? wideZoom : round2(clamp(wideZoom + 0.28, 1.24, 1.40));
+            nextZoom = curZoom > wideZoom + 0.15 ? wideZoom : round2(clamp(wideZoom + 0.26 * zScale, 1.24, 1.40));
             isSnap = true;
             transDur = snap(0.08);
             style = 'cut';
-          } else if (obs.aWin.isPause && curZoom > wideZoom + 0.20) {
+            reasonTag = 'VISUAL_CUT · Snap framing sync';
+          } else if ((obs.aWin.isPause || lastStyle === 'escalate') && curZoom > wideZoom + 0.18) {
             nextZoom = wideZoom;
             style = 'pullback';
             transDur = snap(0.32);
+            reasonTag = 'BREATH_RESET · Wide relief on sentence pause';
           } else if (curZoom <= wideZoom + 0.22) {
-            // Deliberate medium punch-in synced on key sentence / emphasis; alternates rule-of-thirds side balance
-            nextZoom = round2(clamp(wideZoom + 0.28 + obs.aWin.energy * 0.18, 1.26, 1.48));
-            if (item.isEmpWord && sideSign !== 0) {
+            // Alternate between side-third balance panShift and center punch (NEVER repeat exact same style twice!)
+            nextZoom = round2(clamp(wideZoom + (0.26 + obs.aWin.energy * 0.18) * zScale, 1.24, 1.50));
+            const preferPan = (item.isEmpWord || aiBrain.effectWeights.panShift > aiBrain.effectWeights.jumpCut) && lastStyle !== 'panShift';
+            if (preferPan) {
               aimX = clamp(obs.subjX + sideSign * 0.06, 0.28, 0.72);
               sideSign *= -1;
               style = 'panShift';
+              reasonTag = `KEY_REVEAL · Rule-of-thirds pan (lead -${Math.round(leadAnticipate * 1000)}ms)`;
             } else {
               style = 'punch';
+              reasonTag = `KEY_REVEAL · Vocal onset punch (lead -${Math.round(leadAnticipate * 1000)}ms)`;
             }
-            if (obs.aWin.isStrongPeak && snapCount < Math.max(2, Math.floor(dur / 18))) {
+            if (obs.aWin.isStrongPeak && lastStyle !== 'cut' && snapCount < Math.max(2, Math.floor(dur / 18))) {
               isSnap = true;
               transDur = snap(0.08);
               snapCount++;
             } else {
               transDur = snap(0.24);
             }
-          } else if (curZoom > wideZoom + 0.24 && curZoom < 1.54 && item.score >= 0.90) {
-            nextZoom = round2(clamp(curZoom + 0.22, 1.50, 1.72));
+          } else if (curZoom > wideZoom + 0.24 && curZoom < 1.54 && item.score >= 0.88 && lastStyle !== 'escalate') {
+            nextZoom = round2(clamp(curZoom + 0.20 * zScale, 1.48, 1.72));
             style = 'escalate';
             transDur = snap(0.20);
+            reasonTag = 'EMPHASIS_ESCALATE · Tight build-up close-up';
           } else {
             nextZoom = wideZoom;
             style = 'pullback';
             isSnap = obs.aWin.isStrongPeak;
             transDur = snap(isSnap ? 0.08 : 0.34);
+            reasonTag = 'BREATH_RESET · Return to clean wide anchor';
           }
 
           camPlan.push({
@@ -2532,18 +2645,20 @@
             aimX,
             aimY,
             style,
+            reasonTag,
             isSnap,
             deltaZoom: Math.abs(nextZoom - curZoom),
             energy: obs.aWin.energy,
           });
           curZoom = nextZoom;
+          lastStyle = style;
           lastCamT = obs.relT;
         }
 
         for (const ed of camPlan) {
           const curAbs = snap(vStart + ed.relT);
-          const blockStart = (ed.style === 'punch' || ed.style === 'objectZoom' || ed.style === 'escalate') && !ed.isSnap
-            ? snap(Math.max(vStart, curAbs - 0.10))
+          const blockStart = (ed.style === 'punch' || ed.style === 'panShift' || ed.style === 'objectZoom' || ed.style === 'escalate') && !ed.isSnap
+            ? snap(Math.max(vStart, curAbs - leadAnticipate))
             : curAbs;
           ops.push({ kind: 'cam', t: blockStart, focusT: curAbs, ed });
 
@@ -2669,7 +2784,7 @@
         });
 
         const describeOp = (op) => {
-          if (op.kind === 'cam') return { label: `Zoom ${op.ed.zoom}× (${op.ed.style})`, reason: op.ed.style === 'hook' ? 'Clean opener frame' : op.ed.style === 'reframe' ? 'Smooth cinematic slow push' : op.ed.style === 'panShift' ? 'Side-third balance pan' : op.ed.style === 'objectZoom' ? 'Object spotlight framing' : op.ed.style === 'pullback' ? 'Relief wide breath reset' : 'Vocal/cut punch' };
+          if (op.kind === 'cam') return { label: `Zoom ${op.ed.zoom}× (${op.ed.style})`, reason: op.ed.reasonTag || 'Editorial story framing' };
           if (op.kind === 'motionBlur') return { label: `Motion Blur ${Math.round(op.shutter * 1000)}ms`, reason: 'Swift transition ease' };
           if (op.kind === 'textClip') return { label: op.label, reason: 'On-screen retention hook text' };
           if (op.kind === 'focus') return { label: 'Subject DOF Focus', reason: 'Soft background blur on close story line' };
@@ -3170,6 +3285,14 @@
           ` : ''}
         </div>
 
+        <div class="sp-am-sec">
+          <div class="sp-am-row" style="margin-bottom:4px">
+            <span class="sp-am-lbl" style="cursor:default">Editorial Brain</span>
+            <button type="button" class="sp-seg-btn" data-reset-brain style="background:rgba(255,255,255,0.06)">Reset (${aiBrain.runsTrained})</button>
+          </div>
+          <div style="font-size:10px;color:#71717a">Target ${aiBrain.targetCutsPerMin}/min · Hold ≥${aiBrain.minBeatSec}s · Lead -${Math.round((aiBrain.leadAnticipationSec || 0.09) * 1000)}ms</div>
+        </div>
+
         <button type="button" class="k-btn primary sm" style="width:100%;justify-content:center" data-run-now>
           <span class="press-body"><span>Run AI Edit</span></span>
         </button>
@@ -3229,6 +3352,11 @@
           saveAgentConfig();
           render();
         });
+      });
+      menu.querySelector('[data-reset-brain]')?.addEventListener('click', () => {
+        aiBrain = { ...DEFAULT_BRAIN, effectWeights: { ...DEFAULT_BRAIN.effectWeights } };
+        saveAiBrain();
+        render();
       });
       menu.querySelector('[data-run-now]')?.addEventListener('click', () => {
         menu.remove();
