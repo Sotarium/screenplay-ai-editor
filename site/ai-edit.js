@@ -17,7 +17,7 @@
 
   const DEFAULT_AGENT_CONFIG = {
     viewing: true,
-    viewingSpeed: 6,
+    viewingSpeed: 1,
     viewingThink: true,
     autocut: true,
     minSilence: 0.75,
@@ -41,6 +41,7 @@
       if (agentConfig.useOpusApi && !(agentConfig.opusApiKey || '').trim()) {
         agentConfig.useOpusApi = false;
       }
+      if (agentConfig.viewingSpeed === 6) agentConfig.viewingSpeed = 1;
     }
   } catch {}
   const saveAgentConfig = () => {
@@ -803,8 +804,21 @@
     }
   }
 
+  function scrollTimelineToTime(targetTime) {
+    const tlScroll = document.querySelector('[data-timeline-scroll]');
+    if (!tlScroll || !window.__spAxis || typeof window.__spAxis.xOf !== 'function') return;
+    const rawX = window.__spAxis.xOf(targetTime);
+    const viewW = tlScroll.clientWidth;
+    if (!Number.isFinite(rawX) || viewW <= 0) return;
+    const curL = tlScroll.scrollLeft || 0;
+    if (rawX < curL + 70 || rawX > curL + viewW - 95) {
+      tlScroll.scrollLeft = Math.max(0, Math.round(rawX - viewW * 0.42));
+    }
+  }
+
   // Exact timeline X/Y using window.__spAxis inside [data-timeline-scroll] or playhead needle
   function getTimelinePoint(videoWinId, vStart, vDur, targetTime, rowType = 'camera') {
+    scrollTimelineToTime(targetTime);
     const camLabel = document.querySelector('[title="Camera"]');
     const actLabel = document.querySelector('[title="Actions"]');
     const ruler = document.querySelector('[data-tour="render-range"]');
@@ -1256,12 +1270,29 @@
       const isCut = prevPixels ? (cutDiffs / pxCount > 0.52 || motion > 0.24) : false;
       const distObj = Math.hypot(objX - subjX, objY - subjY);
       const objectWorth = clamp(bestObjScore * 1.4, 0, 1);
-      const hasOffCenterObject = distObj > 0.20 && objectWorth > 0.48;
+      const hasOffCenterObject = distObj > 0.22 && objectWorth > 0.62;
+
+      // Active spatial saliency center weighted by actual pixel motion + contrast (for dynamic gaze!)
+      let salSum = 0, salXSum = 0, salYSum = 0;
+      for (let cy = 0; cy < ROWS; cy++) {
+        for (let cx = 0; cx < COLS; cx++) {
+          const cIdx = cy * COLS + cx;
+          const cnt = Math.max(1, cellCount[cIdx]);
+          const w = (cellNovel[cIdx] / cnt) * 4.5 + (cellEdge[cIdx] / cnt) * 1.2 + (cellChroma[cIdx] / cnt) * 0.6;
+          salSum += w;
+          salXSum += ((cx + 0.5) / COLS) * w;
+          salYSum += ((cy + 0.5) / ROWS) * w;
+        }
+      }
+      const salientX = salSum > 0 ? clamp(salXSum / salSum, 0.16, 0.84) : objX;
+      const salientY = salSum > 0 ? clamp(salYSum / salSum, 0.18, 0.82) : objY;
 
       return {
         subjX, subjY,
         objX: clamp(objX, 0.20, 0.80),
         objY: clamp(objY, 0.18, 0.78),
+        salientX,
+        salientY,
         greenObj,
         brightObj,
         hasOffCenterObject,
@@ -1272,21 +1303,16 @@
       };
     } catch {
       return {
-        subjX: 0.5, subjY: 0.36, objX: 0.5, objY: 0.36,
+        subjX: 0.5, subjY: 0.36, objX: 0.5, objY: 0.36, salientX: 0.5, salientY: 0.38,
         greenObj: null, brightObj: null,
         hasOffCenterObject: false, objectWorth: 0.4, motion: 0.03, isCut: false, pixels: prevPixels,
       };
     }
   }
 
-  // Match spoken Whisper words against visual detections at that timestamp
+  // Match spoken Whisper words against visual detections at that timestamp (NEVER invent fake objects when no words triggered!)
   function findVisualObjectMatch(wordsNearT, obs) {
-    if (!wordsNearT?.length) {
-      if (obs.hasOffCenterObject && obs.objectWorth >= 0.58) {
-        return { x: obs.objX, y: obs.objY, label: 'Visual detail', worth: obs.objectWorth, ring: false };
-      }
-      return null;
-    }
+    if (!wordsNearT?.length) return null;
     const text = wordsNearT.map((w) => w.text.toLowerCase()).join(' ');
     if (/\b(cactus|plant|tree|leaf|leaves|green|succulent|flower|bush|grass)\b/.test(text) && obs.greenObj) {
       return { x: obs.greenObj.x, y: obs.greenObj.y, label: 'Green object / cactus', worth: Math.max(0.75, obs.greenObj.score), ring: true };
@@ -2092,21 +2118,28 @@
 
         const stageCanvas = document.querySelector('[data-stage] canvas');
         let lastRenderMs = 0;
+        let lastThinkT = -2;
 
         if (agentConfig.viewing && typeof api.vS === 'function' && api.state) {
-          // Play natively at 6x (or configured speed) while completely muted so user hears ZERO noisy speed audio!
-          api.state._aiMute = true;
-          api.state.audio = false;
+          // Stay at crisp 1x (or chosen speed), muting only when playback exceeds 1x!
+          if (viewSpeed > 1.1) {
+            api.state._aiMute = true;
+            api.state.audio = false;
+          }
           api.jr(vStart);
+          scrollTimelineToTime(vStart);
           api.vS(viewSpeed);
 
           let prevRelT = -1;
           let lastSampleRelT = -1;
-          const minSampleStep = clamp(0.18 * Math.max(1, viewSpeed * 0.35), 0.18, 0.45);
-          const safetyDeadline = performance.now() + ((origDur / viewSpeed) * 1000) + 4000;
+          const minSampleStep = clamp(0.22 * Math.max(1, viewSpeed * 0.35), 0.22, 0.45);
+          const safetyDeadline = performance.now() + ((origDur / viewSpeed) * 1000) + 4500;
 
           while (!activeRunCancelled && performance.now() < safetyDeadline) {
-            const curRelT = Math.max(0, (api.state.currentTime ?? vStart) - vStart);
+            const curAbsT = api.state.currentTime ?? vStart;
+            const curRelT = Math.max(0, curAbsT - vStart);
+            scrollTimelineToTime(curAbsT);
+
             // Stop cleanly on loop wrap-around or reaching video end
             if ((prevRelT > 0.6 && curRelT < prevRelT - 0.5) || curRelT >= origDur - 0.08 || !api.state.playing) {
               if (curRelT >= origDur - 0.35 || prevRelT >= origDur * 0.75) break;
@@ -2118,17 +2151,18 @@
               const frame = await sampleSpatialFrame(analyzerVideo, primaryVideo.clipOffset + curRelT, canvas, ctx, prevPixels, stageCanvas);
               prevPixels = frame.pixels;
 
-              smoothX = smoothX * 0.52 + frame.subjX * 0.48;
-              smoothY = smoothY * 0.52 + frame.subjY * 0.48;
+              smoothX = smoothX * 0.45 + frame.subjX * 0.55;
+              smoothY = smoothY * 0.45 + frame.subjY * 0.55;
 
               const aWin = inspectAudioWindow(audioInfo, curRelT);
               const stRect = getStageRect();
-              const sweep = scanPattern[stepIdx % scanPattern.length];
-              const damp = frame.hasOffCenterObject || aWin.isPeak ? 0.18 : 0.85;
-              const lookX = frame.hasOffCenterObject ? frame.objX : clamp(smoothX + sweep.dx * damp, 0.14, 0.86);
-              const lookY = frame.hasOffCenterObject ? frame.objY : clamp(smoothY + sweep.dy * damp, 0.16, 0.84);
-              const vx = stRect.left + lookX * stRect.width;
-              const vy = stRect.top + lookY * stRect.height;
+
+              // Follow ACTUAL pixel saliency / active gestures / objects instead of fixed modulus spots!
+              const useSalient = frame.motion > 0.018 || !prevPixels;
+              const gazeX = frame.hasOffCenterObject ? frame.objX : useSalient ? (frame.salientX * 0.65 + smoothX * 0.35) : smoothX;
+              const gazeY = frame.hasOffCenterObject ? frame.objY : useSalient ? (frame.salientY * 0.65 + smoothY * 0.35) : smoothY;
+              const vx = stRect.left + clamp(gazeX, 0.14, 0.86) * stRect.width;
+              const vy = stRect.top + clamp(gazeY, 0.16, 0.84) * stRect.height;
 
               const obsRec = {
                 relT: round2(curRelT),
@@ -2148,8 +2182,10 @@
               debrief.pushObservation(obsRec);
 
               cursors.viewing.setTarget(vx, vy);
-              const shouldThink = agentConfig.viewingThink && (frame.greenObj || frame.hasOffCenterObject || frame.isCut || aWin.isPeak || (stepIdx % 6 === 2));
+              const isEvent = frame.greenObj || frame.hasOffCenterObject || frame.isCut || aWin.isStrongPeak || frame.motion > 0.045;
+              const shouldThink = agentConfig.viewingThink && isEvent && (curRelT - lastThinkT >= 1.8);
               if (shouldThink) {
+                lastThinkT = curRelT;
                 cursors.rippleClick(vx, vy, '#e85336');
                 cursors.viewing.setLabel('Viewing · Thinking…');
               } else {
@@ -2158,7 +2194,7 @@
 
               const nowMs = performance.now();
               if (nowMs - lastRenderMs > 380) {
-                debrief.setStatus(`Viewing ${viewSpeed}× · Muted (${fmtTime(curRelT)})`);
+                debrief.setStatus(`Viewing ${viewSpeed}× (${fmtTime(curRelT)})`);
                 lastRenderMs = nowMs;
               }
               stepIdx++;
