@@ -19,6 +19,7 @@
     minSilence: 0.75,
     editing: true,
     autoconfig: true,
+    threeD: true,
     redCircles: true,
     judging: false,
     judgeGui: false,
@@ -190,7 +191,20 @@
       'Deliverables: structured scene plan, stage-render checkpoint, final render only after validation, and a concise change/resource report.',
     ].join('\n');
   }
+  function create3DPromptingAgentTask(spec = {}) {
+    const prompt = build3DPrompt(spec);
+    return {
+      agent: '3D Agent',
+      status: 'ready_for_3d_agent',
+      sourceTime: Number(spec.time || 0),
+      workOrder: `At ${fmtTime(Number(spec.time || 0))}, perform this 3D task only after checking the footage and reference: ${spec.brief || spec.subject || 'add the requested tracked 3D element'}.`,
+      prompt,
+      handoff: 'The Editing Agent owns timing and story context. The 3D Agent owns camera solve, geometry, tracking, segmentation, stage renders, validation, and final 3D output.',
+      completionContract: ['stageRender', 'validatedFrames', 'finalRenderOrBlockedReport', 'changeReport'],
+    };
+  }
   window.__spBuild3DPrompt = build3DPrompt;
+  window.__spCreate3DPromptingAgentTask = create3DPromptingAgentTask;
 
   function trainAiBrain(signal, metrics = null) {
     aiBrain.runsTrained = (aiBrain.runsTrained || 0) + 1;
@@ -2765,16 +2779,23 @@
         }
         planEntries.push(...motionCues);
 
-        const threeDSignals = phrases.filter((ph) => /\b(3d|three[- ]?d|blender|tracked|tracking|environment|floating|extruded|scene|mask|segmentation)\b/i.test(ph.text || ''));
-        if (threeDSignals.length > 0 && aiBrain.threeDPrompting?.enabled) {
+        const threeDSignals = phrases.filter((ph) => /\b(3d|three[- ]?d|blender|tracked|tracking|environment|floating|extruded|scene|mask|segmentation|planet|earth|world|building|warehouse|forest|bunker)\b/i.test(ph.text || ''));
+        if (threeDSignals.length > 0 && agentConfig.threeD && aiBrain.threeDPrompting?.enabled) {
           const first3D = threeDSignals[0];
-          const template = /\b(tracked|tracking|mask|segmentation)\b/i.test(first3D.text || '') ? 'advancedTracking' : /\b(environment|scene)\b/i.test(first3D.text || '') ? 'environment' : 'trackedText';
+          const signalText = first3D.text || '';
+          const template = /\b(tracked|tracking|mask|segmentation)\b/i.test(signalText) ? 'advancedTracking' : /\b(environment|scene|building|warehouse|forest|bunker)\b/i.test(signalText) ? 'environment' : 'trackedText';
+          const brief = /\b(planet|earth|world)\b/i.test(signalText)
+            ? `Create a large Earth-like planet as the visual subject being discussed. Place it in the scene with believable scale, atmosphere, lighting, rotation, and contact/occlusion logic; keep the speaker and important text readable.`
+            : `Create a 3D visual for this spoken idea: ${signalText}. Make the graphic specific to the footage, not a generic decoration.`;
+          const handoff = create3DPromptingAgentTask({ template, time: vStart + first3D.start, footage: 'the current source clip', subject: signalText, brief, text: signalText });
           planEntries.push({
             id: `3d_method_${Math.round(first3D.start * 10)}`,
             time: vStart + first3D.start,
-            label: `3D prompt method · ${template}`,
-            reason: 'Claude-style staged 3D plan: visual reference, camera solve, geometry, validation, then render',
-            prompt: build3DPrompt({ template, footage: 'the current source clip', subject: first3D.text }),
+            label: `3D Prompting Agent → 3D Agent · ${template}`,
+            reason: `Work order at ${fmtTime(vStart + first3D.start)}: ${brief}`,
+            agent: '3D Agent',
+            handoff,
+            prompt: handoff.prompt,
             preDone: false,
           });
         }
@@ -3132,6 +3153,12 @@
         <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="autoconfig" ${agentConfig.autoconfig ? 'checked' : ''}/>Auto Config</label>
+          </div>
+        </div>
+
+        <div class="sp-am-sec">
+          <div class="sp-am-row">
+            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="threeD" ${agentConfig.threeD ? 'checked' : ''}/>3D Agent</label>
           </div>
         </div>
 

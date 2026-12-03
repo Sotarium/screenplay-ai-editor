@@ -1,18 +1,14 @@
-# Claude-style 3D prompt method
+# 3D Prompting Agent → 3D Agent
 
-This method is based on the supplied tutorial and public Google Doc:
+This is a two-agent workflow based on the supplied tutorial and public Google Doc:
 
 - Tutorial: https://www.youtube.com/watch?v=vPSpDpBTQAk
 - Prompt document: https://docs.google.com/document/d/1dyMUzz6jq8IUZDBKC9axekP1PphwcsdcOHbEsuRcLp8/edit?tab=t.0
 
-The method separates creative variables from fixed execution logic. The editable section describes the task, footage, reference frame, subject, text, placement, material, size, animation, quality, and output. The fixed section tells the 3D agent to inspect inputs, solve the camera, segment the subject when needed, build geometry, match lighting and shadows, stage-render, validate representative frames, render the final clip, and report changes.
+The **3D Prompting Agent** watches the Editing Agent’s transcript observations and edit plan. When 3D is enabled and the narration describes a visual that benefits from 3D—such as a large Earth planet, tracked text, an environment, a building, or a masked graphic—it creates a work order at the exact time in the video. The work order tells the separate **3D Agent** what to build, where it belongs, why it belongs there, and how to validate it.
 
-## Supported prompt templates
+The editable part of each handoff contains the specific task, footage, reference, subject, text, placement, material, size, animation, quality, and output. The fixed part tells the 3D Agent to inspect inputs, solve the camera, segment the subject when needed, build geometry, match lighting and shadows, stage-render, validate representative frames, render the final output, and report changes.
 
-The brain recognizes `trackedText`, `environment`, `basicTracking`, `advancedTracking`, `moneyWarehouse`, `domeForest`, and `bunker`. It selects `advancedTracking` for masking/tracking language, `environment` for environment/scene language, and `trackedText` for general 3D text or floating graphic language.
+For example, when the narration mentions a large Earth planet, the Prompting Agent creates a detailed work order asking the 3D Agent to build an Earth-like planet with believable scale, atmosphere, lighting, rotation, contact/occlusion logic, and protected speaker/text space. It does not add a generic planet to every video.
 
-## Operating rules
-
-The AI should create or request a visual reference before expensive rendering. It should solve the camera before attaching geometry, use segmentation when graphics pass behind or in front of a moving subject, and match perspective, lighting direction, contact shadows, scale, shutter/motion blur, and negative space. It should validate representative frames and explain what changed from the reference.
-
-If Blender, a renderer, or suitable compute is unavailable, the editor produces a structured prompt and plan cue. It does not claim that a 3D render completed. A future Blender or cloud-GPU connector can consume the same prompt contract.
+The Agents menu now includes a **3D Agent** switch. When it is off, no 3D handoff is created. When it is on but Blender, a renderer, or suitable compute is unavailable, the system creates the detailed handoff and marks it `ready_for_3d_agent`; it does not falsely claim that a render completed.
