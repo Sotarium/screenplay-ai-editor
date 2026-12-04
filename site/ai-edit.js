@@ -192,6 +192,245 @@
     if (!persistedBrain?.editorialResources) saveAiBrain();
   } catch { saveAiBrain(); }
 
+  // Browser-persistent editorial knowledge database. Knowledge documents stay
+  // separate from learned run/feedback records so corrections never overwrite
+  // the source rules. A localStorage fallback keeps the app usable in browsers
+  // where IndexedDB is unavailable.
+  const KB_DB_NAME = 'screenplay-editorial-knowledge';
+  const KB_DB_VERSION = 1;
+  const KB_SEED_VERSION = 1;
+  const KB_SCRIPT_URL = document.currentScript?.src || new URL('./ai-edit.js', location.href).href;
+  const KB_SEED_URL = new URL('./editorial-knowledge-base.v1.json', KB_SCRIPT_URL).href;
+  let editorialKnowledge = [];
+  let editorialKnowledgeFeedback = {};
+  let editorialKnowledgeUsage = {};
+  let editorialKnowledgeReady = null;
+  let activeKnowledgeUseIds = new Set();
+  let activeKnowledgeFormat = 'shorts';
+  let kbDbPromise = null;
+
+  function openEditorialKnowledgeDb() {
+    if (!('indexedDB' in window)) return Promise.reject(new Error('IndexedDB unavailable'));
+    if (kbDbPromise) return kbDbPromise;
+    kbDbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(KB_DB_NAME, KB_DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('entries')) {
+          const entries = db.createObjectStore('entries', { keyPath: 'id' });
+          entries.createIndex('tags', 'tags', { multiEntry: true });
+          entries.createIndex('category', 'category');
+        }
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('runs')) {
+          const runs = db.createObjectStore('runs', { keyPath: 'id' });
+          runs.createIndex('createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('feedback')) {
+          const feedback = db.createObjectStore('feedback', { keyPath: 'id' });
+          feedback.createIndex('entryId', 'entryId');
+          feedback.createIndex('createdAt', 'createdAt');
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error('Could not open editorial knowledge database'));
+      request.onblocked = () => reject(new Error('Editorial knowledge database upgrade is blocked by another tab'));
+    }).catch((error) => {
+      kbDbPromise = null;
+      throw error;
+    });
+    return kbDbPromise;
+  }
+
+  function idbRequest(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error('Editorial knowledge database request failed'));
+    });
+  }
+
+  async function readAllKnowledge(storeName) {
+    const db = await openEditorialKnowledgeDb();
+    const tx = db.transaction(storeName, 'readonly');
+    return idbRequest(tx.objectStore(storeName).getAll());
+  }
+
+  async function writeKnowledgeRecord(storeName, record) {
+    const db = await openEditorialKnowledgeDb();
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(record);
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(record);
+      tx.onerror = () => reject(tx.error || new Error('Editorial knowledge database write failed'));
+      tx.onabort = () => reject(tx.error || new Error('Editorial knowledge database write was aborted'));
+    });
+  }
+
+  function cleanKnowledgeEntry(entry = {}) {
+    const title = String(entry.title || '').trim().slice(0, 140);
+    const rule = String(entry.rule || '').trim().slice(0, 1200);
+    if (!title || !rule) throw new Error('A knowledge entry needs both a title and an editing rule.');
+    const arr = (value, fallback = []) => Array.isArray(value) ? value.map((x) => String(x).trim()).filter(Boolean).slice(0, 30) : fallback;
+    return {
+      id: String(entry.id || `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`).slice(0, 120),
+      title,
+      category: String(entry.category || 'custom').trim().slice(0, 60),
+      formats: arr(entry.formats, ['shorts', 'longform']),
+      tags: arr(entry.tags),
+      signals: arr(entry.signals),
+      styles: arr(entry.styles),
+      rule,
+      avoid: arr(entry.avoid),
+      source: {
+        title: String(entry.source?.title || 'User-added knowledge').trim().slice(0, 160),
+        url: String(entry.source?.url || '').trim().slice(0, 500),
+        note: String(entry.source?.note || '').trim().slice(0, 600),
+      },
+      confidence: clamp(Number(entry.confidence) || 0.75, 0.1, 1),
+      builtIn: Boolean(entry.builtIn),
+      createdAt: Number(entry.createdAt) || Date.now(),
+      updatedAt: Date.now(),
+    };
+  }
+
+  async function initializeEditorialKnowledgeBase() {
+    try {
+      const db = await openEditorialKnowledgeDb();
+      const metaStore = db.transaction('meta', 'readonly').objectStore('meta');
+      const seedMeta = await idbRequest(metaStore.get('seedVersion'));
+      if ((Number(seedMeta?.value) || 0) < KB_SEED_VERSION) {
+        const response = await fetch(KB_SEED_URL, { cache: 'no-cache' });
+        if (!response.ok) throw new Error(`Knowledge seed returned HTTP ${response.status}`);
+        const seed = await response.json();
+        for (const entry of seed.entries || []) {
+          const tx = db.transaction('entries', 'readwrite');
+          const store = tx.objectStore('entries');
+          const existing = await idbRequest(store.get(entry.id));
+          if (!existing) store.put(cleanKnowledgeEntry({ ...entry, builtIn: true }));
+        }
+        await writeKnowledgeRecord('meta', { key: 'seedVersion', value: Number(seed.schemaVersion) || KB_SEED_VERSION, updatedAt: Date.now() });
+      }
+      editorialKnowledge = (await readAllKnowledge('entries')).map(cleanKnowledgeEntry);
+      const feedback = await readAllKnowledge('feedback');
+      editorialKnowledgeFeedback = {};
+      for (const event of feedback) editorialKnowledgeFeedback[event.entryId] = Number(editorialKnowledgeFeedback[event.entryId] || 0) + (Number(event.score) || 0);
+      const runs = await readAllKnowledge('runs');
+      editorialKnowledgeUsage = {};
+      for (const run of runs) for (const entryId of run.knowledgeIds || []) editorialKnowledgeUsage[entryId] = Number(editorialKnowledgeUsage[entryId] || 0) + 1;
+      return editorialKnowledge;
+    } catch (error) {
+      console.warn('[Editorial KB] IndexedDB unavailable; using local fallback:', error);
+      try {
+        const saved = JSON.parse(localStorage.getItem('sp_editorial_knowledge') || 'null');
+        editorialKnowledge = Array.isArray(saved) && saved.length ? saved.map(cleanKnowledgeEntry) : [];
+      } catch { editorialKnowledge = []; }
+      try {
+        const runs = JSON.parse(localStorage.getItem('sp_editorial_knowledge_runs') || '[]');
+        editorialKnowledgeUsage = {};
+        for (const run of runs) for (const entryId of run.knowledgeIds || []) editorialKnowledgeUsage[entryId] = Number(editorialKnowledgeUsage[entryId] || 0) + 1;
+        const feedback = JSON.parse(localStorage.getItem('sp_editorial_knowledge_feedback') || '[]');
+        editorialKnowledgeFeedback = {};
+        for (const event of feedback) editorialKnowledgeFeedback[event.entryId] = Number(editorialKnowledgeFeedback[event.entryId] || 0) + (Number(event.score) || 0);
+      } catch {}
+      if (!editorialKnowledge.length) {
+        try {
+          const response = await fetch(KB_SEED_URL, { cache: 'no-cache' });
+          if (response.ok) {
+            const seed = await response.json();
+            editorialKnowledge = (seed.entries || []).map((entry) => cleanKnowledgeEntry({ ...entry, builtIn: true }));
+            localStorage.setItem('sp_editorial_knowledge', JSON.stringify(editorialKnowledge));
+          }
+        } catch {}
+      }
+      return editorialKnowledge;
+    }
+  }
+
+  function ensureEditorialKnowledgeBase() {
+    editorialKnowledgeReady ||= initializeEditorialKnowledgeBase();
+    return editorialKnowledgeReady;
+  }
+
+  async function saveEditorialKnowledgeEntry(entry) {
+    const cleaned = cleanKnowledgeEntry(entry);
+    try { await writeKnowledgeRecord('entries', cleaned); }
+    catch {
+      const next = editorialKnowledge.filter((item) => item.id !== cleaned.id).concat(cleaned);
+      localStorage.setItem('sp_editorial_knowledge', JSON.stringify(next));
+    }
+    editorialKnowledge = editorialKnowledge.filter((item) => item.id !== cleaned.id).concat(cleaned);
+    return cleaned;
+  }
+
+  async function deleteEditorialKnowledgeEntry(id) {
+    const entry = editorialKnowledge.find((item) => item.id === id);
+    if (!entry || entry.builtIn) return false;
+    try {
+      const db = await openEditorialKnowledgeDb();
+      const tx = db.transaction('entries', 'readwrite');
+      tx.objectStore('entries').delete(id);
+      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+    } catch {
+      localStorage.setItem('sp_editorial_knowledge', JSON.stringify(editorialKnowledge.filter((item) => item.id !== id)));
+    }
+    editorialKnowledge = editorialKnowledge.filter((item) => item.id !== id);
+    return true;
+  }
+
+  async function recordEditorialKnowledgeFeedback(signal, metrics = {}) {
+    const score = signal === 'good' ? 1 : (signal === 'too_spammy' || signal === 'not_relevant') ? -1 : signal === 'too_boring' ? -0.5 : 0;
+    if (!score) return;
+    for (const entryId of metrics.kbEntryIds || activeKnowledgeUseIds) {
+      const id = `fb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const event = { id, entryId, score, signal, format: metrics.format || 'unknown', createdAt: Date.now() };
+      editorialKnowledgeFeedback[entryId] = Number(editorialKnowledgeFeedback[entryId] || 0) + score;
+      try { await writeKnowledgeRecord('feedback', event); }
+      catch {
+        const key = 'sp_editorial_knowledge_feedback';
+        const events = JSON.parse(localStorage.getItem(key) || '[]');
+        events.push(event);
+        localStorage.setItem(key, JSON.stringify(events.slice(-500)));
+      }
+    }
+  }
+
+  async function recordEditorialKnowledgeRun(run = {}) {
+    for (const entryId of activeKnowledgeUseIds) editorialKnowledgeUsage[entryId] = Number(editorialKnowledgeUsage[entryId] || 0) + 1;
+    const record = {
+      id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: Date.now(),
+      format: run.format || 'shorts',
+      duration: Number(run.duration) || 0,
+      knowledgeIds: [...activeKnowledgeUseIds],
+      styles: Array.isArray(run.styles) ? run.styles.slice(0, 120) : [],
+      // Deliberately do not persist transcripts, media, or personal footage.
+      source: 'local-editor-run',
+    };
+    try { await writeKnowledgeRecord('runs', record); }
+    catch {
+      const key = 'sp_editorial_knowledge_runs';
+      const runs = JSON.parse(localStorage.getItem(key) || '[]');
+      runs.push(record);
+      localStorage.setItem(key, JSON.stringify(runs.slice(-100)));
+    }
+    return record;
+  }
+
+  window.__spEditorialKB = {
+    ready: ensureEditorialKnowledgeBase,
+    list: async () => (await ensureEditorialKnowledgeBase()).slice(),
+    save: saveEditorialKnowledgeEntry,
+    remove: deleteEditorialKnowledgeEntry,
+    recommend: (context = {}) => retrieveEditorialResources(context).map((entry) => ({ id: entry.id, title: entry.title, rule: entry.rule, styles: entry.styles, retrievalScore: entry._retrievalScore })),
+    export: async () => ({
+      schemaVersion: 1,
+      entries: (await ensureEditorialKnowledgeBase()).slice(),
+      feedback: await readAllKnowledge('feedback').catch(() => []),
+      runs: await readAllKnowledge('runs').catch(() => []),
+    }),
+  };
+  ensureEditorialKnowledgeBase();
+
   // Asset selection stays metadata-first so Drive assets can be added later
   // without coupling the browser editor to Google Drive downloads.
   function assetIntentForText(text = '') {
@@ -217,7 +456,16 @@
   function retrieveEditorialResources(context = {}) {
     const db = aiBrain.editorialResources || DEFAULT_BRAIN.editorialResources;
     const format = context.format || 'shorts';
-    const resources = Array.isArray(db.resources) ? db.resources : [];
+    const legacyResources = editorialKnowledge.length ? [] : (Array.isArray(db.resources) ? db.resources : []);
+    const allowedCategories = context.category
+      ? new Set([context.category, 'custom'])
+      : new Set(['story', 'pacing', 'visual-evidence', 'composition', 'anti-template', 'custom']);
+    const knowledgeResources = editorialKnowledge.filter((entry) => entry.enabled !== false && allowedCategories.has(entry.category)).map((entry) => ({
+      ...entry,
+      _knowledgeBase: true,
+      rules: [entry.rule, ...(entry.avoid || []).map((item) => `Avoid: ${item}`)].filter(Boolean),
+    }));
+    const resources = [...legacyResources, ...knowledgeResources];
     const signalSet = new Set([
       format,
       context.matchedObj ? 'matchedObj' : '',
@@ -230,29 +478,49 @@
       context.newIdea ? 'newIdea' : '',
       context.lowMotion ? 'lowMotion' : '',
       context.calm ? 'calm' : '',
+      context.multipleSubjects ? 'multipleSubjects' : '',
+      context.section ? 'section' : '',
+      context.lastStyle ? 'avoidRepeat' : '',
+      ...(Array.isArray(context.signals) ? context.signals : []),
     ]);
     return resources
       .filter((r) => !Array.isArray(r.formats) || r.formats.includes(format))
+      .filter((resource) => {
+        if (!resource._knowledgeBase) return true;
+        const signalMatch = (resource.signals || []).some((signal) => signalSet.has(signal));
+        const tagMatch = (resource.tags || []).some((tag) => !['shorts', 'longform'].includes(tag) && signalSet.has(tag));
+        return signalMatch || tagMatch;
+      })
       .map((resource) => {
         const tagScore = (resource.tags || []).reduce((n, tag) => n + (signalSet.has(tag) ? 0.8 : 0), 0);
         const signalScore = (resource.signals || []).reduce((n, signal) => n + (signalSet.has(signal) ? 1.25 : 0), 0);
         const usage = Number(db.usage?.[resource.id] || 0);
-        return { resource, score: tagScore + signalScore - Math.min(usage * 0.015, 0.35) };
+        const knowledgeUsage = Number(editorialKnowledgeUsage[resource.id] || 0);
+        const feedback = Number(editorialKnowledgeFeedback[resource.id] || 0);
+        const formatBonus = Array.isArray(resource.formats) && resource.formats.includes(format) ? 0.45 : 0;
+        const knowledgeBonus = resource._knowledgeBase ? 0.25 : 0;
+        const lastStylePenalty = context.lastStyle && (resource.styles || []).includes(context.lastStyle) ? 0.18 : 0;
+        return { resource, score: tagScore + signalScore + formatBonus + knowledgeBonus + clamp(feedback * 0.22, -0.8, 0.8) - Math.min(usage * 0.015, 0.35) - Math.min(knowledgeUsage * 0.025, 0.4) - lastStylePenalty };
       })
       .sort((a, b) => b.score - a.score || a.resource.id.localeCompare(b.resource.id))
       .slice(0, 4)
-      .map((entry) => entry.resource);
+      .map((entry) => ({ ...entry.resource, _retrievalScore: entry.score }));
   }
 
   function chooseEditorialGrammar(context = {}) {
     const resources = retrieveEditorialResources(context);
     if (!resources.length) return { style: 'reframe', resource: null };
     const seed = editorialHash(`${context.seed || 0}|${context.time || 0}|${context.section || 0}|${context.lastStyle || ''}`);
-    const resource = resources[seed % resources.length];
+    const bestScore = Number(resources[0]._retrievalScore || 0);
+    const relevantPool = resources.filter((resource) => Number(resource._retrievalScore || 0) >= bestScore - 1.25);
+    const resource = relevantPool[seed % relevantPool.length];
     const styles = Array.isArray(resource.styles) && resource.styles.length ? resource.styles : ['reframe'];
-    const style = styles[Math.floor(seed / 7) % styles.length];
+    const freshStyles = styles.filter((candidate) => candidate !== context.lastStyle);
+    const stylePool = freshStyles.length ? freshStyles : styles;
+    const style = stylePool[Math.floor(seed / 7) % stylePool.length];
     const db = aiBrain.editorialResources;
     if (db?.usage) db.usage[resource.id] = Number(db.usage[resource.id] || 0) + 1;
+    if (resource._knowledgeBase) activeKnowledgeUseIds.add(resource.id);
     return { style, resource };
   }
 
@@ -1280,13 +1548,17 @@
     const proj = api.project;
     if (!proj) return;
 
-    // Preview is an interactive monitor, not the final renderer. Full
-    // resolution plus Every-frame mode makes several video windows compete
-    // for the compositor. Final Render still uses the project/source quality.
+    // Keep the preview controls at the user's requested quality. These values
+    // are re-applied during workspace normalization so saved projects cannot
+    // silently switch the editor back to half-resolution / sampled preview.
     if (api.state) {
-      if (typeof api.w$ === 'function' && api.state.previewRes === 1) api.w$(0.5);
-      api.state.everyFrame = false;
-      try { localStorage.setItem('stageos.everyFrame', '0'); } catch {}
+      // The base editor maps 1 => Full, 0.5 => 1/2, and 0.25 => 1/4.
+      // Write through its real setter on every normalization; never infer the
+      // display label from a stale mirror value.
+      if (typeof api.w$ === 'function') api.w$(1);
+      api.state.previewRes = 1;
+      api.state.everyFrame = true;
+      try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
     }
 
     if (proj.wallpaper && proj.wallpaper.kind === 'preset' && !proj.wallpaper.color) {
@@ -1364,9 +1636,8 @@
     }
   }
 
-  // Interactive playback prioritizes continuous frames over decorative
-  // compositor work. This is temporary: paused preview and final Render keep
-  // the project's configured effects and quality.
+  // Playback may disable expensive compositing temporarily, but must not
+  // downgrade preview resolution or switch off Every-frame mode.
   function installPlaybackPerformanceGuard(api) {
     if (!api?.vS || api.vS.__spPlaybackGuard) return;
     const originalPlay = api.vS;
@@ -1375,27 +1646,24 @@
     const guardedPlay = (...args) => {
       if (!saved) {
         saved = {
-          previewRes: api.state?.previewRes,
-          everyFrame: api.state?.everyFrame,
           compositionEffects: api.state?.compositionEffects,
         };
       }
       try {
         if (api.state) {
-          api.state.everyFrame = false;
           api.state.compositionEffects = false;
-          if (typeof api.w$ === 'function' && api.state.previewRes > 0.25) api.w$(0.25);
         }
-        localStorage.setItem('stageos.everyFrame', '0');
       } catch {}
       return originalPlay(...args);
     };
     const guardedPause = (...args) => {
       const result = originalPause?.(...args);
       if (saved && api.state) {
-        api.state.everyFrame = saved.everyFrame ?? false;
         api.state.compositionEffects = saved.compositionEffects;
-        if (typeof api.w$ === 'function') api.w$(saved.previewRes || 0.5);
+        api.state.previewRes = 1;
+        api.state.everyFrame = true;
+        try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
+        if (typeof api.w$ === 'function') api.w$(1);
         saved = null;
       }
       return result;
@@ -2104,6 +2372,8 @@
       syncPct,
       tailReachPct,
       usedStyles: camBlocks.map((b) => b.style || 'punch'),
+      kbEntryIds: [...activeKnowledgeUseIds],
+      format: activeKnowledgeFormat,
     };
     trainAiBrain('auto_judge', runMetrics);
 
@@ -2151,6 +2421,7 @@
       gui.querySelectorAll('[data-train]').forEach((tb) => {
         tb.addEventListener('click', () => {
           trainAiBrain(tb.dataset.train, runMetrics);
+          recordEditorialKnowledgeFeedback(tb.dataset.train, runMetrics);
           trainedMsg = `Brain updated (#${aiBrain.runsTrained}) — target ${aiBrain.targetCutsPerMin}/min, hold ${aiBrain.minBeatSec}s`;
           renderGui(curScore, curIssues, fixed);
         });
@@ -2335,11 +2606,13 @@
 
     activeRunRunning = true;
     activeRunCancelled = false;
+    activeKnowledgeUseIds = new Set();
     const origHtml = btn.innerHTML;
     btn.innerHTML = `<span class="press-body">${SPARKLE_SVG}<span>Stop AI</span></span>`;
     // Give the browser a paint/input turn before any project cleanup or media
     // setup begins, so clicking AI Edit never creates one long startup task.
     await yieldToBrowser();
+    await ensureEditorialKnowledgeBase();
 
     const primaryVideo = videos.slice().sort((a, b) => a.start - b.start)[0];
     const winId = primaryVideo.win?.id || null;
@@ -2421,6 +2694,7 @@
         proj.motionBlur = { ...(proj.motionBlur || api.Gd.defaults), shutter: 0, maxPx: 0 };
 
         const activeFormat = origDur >= 90 ? 'longform' : 'shorts';
+        activeKnowledgeFormat = activeFormat;
         const isLongForm = activeFormat === 'longform';
         const activeEditIntensity = isLongForm ? 'clean' : (origDur <= 45 ? 'hyper' : 'balanced');
         const viewSpeed = clamp(origDur >= 600 ? 5 : origDur >= 240 ? 4 : origDur >= 90 ? 2.5 : 1.5, 1, 6);
@@ -2802,6 +3076,21 @@
         // 3 & 4. OPUS-GRADE LOCAL PRO PLANNER (when OpusClip API is toggled off)
         // =========================================================================
         const emphasisRe = /\b(fast|best|secret|stop|look|watch|how|why|never|always|first|zero|free|trick|hack|mistake|million|thousand|hundred|huge|insane|easy|need|must|boom|wait|actually|roblox|cactus|three|two|one|double|triple)\b|[!?\d]/i;
+        const selectVerbatimCallout = (phrase) => {
+          const words = Array.isArray(phrase.words) ? phrase.words : [];
+          const captionRule = retrieveEditorialResources({ category: 'text', format: activeFormat, isEmpWord: phrase.hasEmp, isPhraseStart: true })[0];
+          if (captionRule?._knowledgeBase) activeKnowledgeUseIds.add(captionRule.id);
+          const anchor = words.findIndex((word) => emphasisRe.test(word.text) || /\d/.test(word.text));
+          if (anchor < 0) return '';
+          // Keep the strongest spoken word together with its adjacent context;
+          // never stitch isolated keywords into a phrase the speaker did not say.
+          const start = Math.max(0, Math.min(anchor - 1, words.length - 4));
+          const text = words.slice(start, Math.min(words.length, start + 4))
+            .map((word) => String(word.text || '').trim())
+            .filter(Boolean)
+            .join(' ');
+          return text.replace(/\s+([,!.?])/g, '$1').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}!?.,]+$/gu, '').trim();
+        };
 
         // Build spoken phrases & candidate callout headlines from real transcript words
         const phrases = [];
@@ -2813,6 +3102,7 @@
               start: curPh[0].start,
               end: prev.end,
               text: curPh.map((x) => x.text).join(' ').trim(),
+              words: curPh.map((x) => ({ text: x.text })),
               hasEmp: curPh.some((x) => emphasisRe.test(x.text) || /\d/.test(x.text)),
             });
             curPh = [];
@@ -2824,6 +3114,7 @@
             start: curPh[0].start,
             end: curPh[curPh.length - 1].end,
             text: curPh.map((x) => x.text).join(' ').trim(),
+            words: curPh.map((x) => ({ text: x.text })),
             hasEmp: curPh.some((x) => emphasisRe.test(x.text) || /\d/.test(x.text)),
           });
         }
@@ -2977,7 +3268,8 @@
             calm: Boolean(item.isCalmReframe),
           });
           const preferredStyle = grammar.style;
-          const resourceTag = grammar.resource?.id ? ` · KB:${grammar.resource.id}` : '';
+          const ruleSummary = grammar.resource?._knowledgeBase ? ` · ${String(grammar.resource.rule || '').slice(0, 96)}` : '';
+          const resourceTag = grammar.resource?.id ? ` · KB:${grammar.resource.id}${ruleSummary}` : '';
 
           // A clean hold is a deliberate knowledge-base decision, not a
           // missing edit. It prevents long-form footage from receiving a
@@ -3096,7 +3388,12 @@
           ops.push({ kind: 'cam', t: blockStart, focusT: curAbs, ed });
 
           // Motion blur ONLY on large swift zoom deltas (never on slow reframes or every move)
-          if (ed.deltaZoom >= 0.36 && !ed.isSnap && ed.transDur <= 0.32 && ed.style !== 'hook') {
+          const motionRule = retrieveEditorialResources({
+            category: 'motion-design', format: activeFormat,
+            signals: [ed.energy >= 0.72 ? 'strongPeak' : '', ed.isSnap ? 'isCut' : ''].filter(Boolean),
+          })[0];
+          if (ed.deltaZoom >= 0.36 && !ed.isSnap && ed.transDur <= 0.32 && ed.style !== 'hook' && motionRule) {
+            if (motionRule._knowledgeBase) activeKnowledgeUseIds.add(motionRule.id);
             ops.push({
               kind: 'motionBlur',
               t: blockStart,
@@ -3112,7 +3409,7 @@
         if (typeof api.Hj === 'function' && primaryVideo.comp && phrases.length > 0) {
           const hookPh = phrases.find((p) => p.start < 2.2);
           const hookText = hookPh
-            ? hookPh.text.split(/\s+/).slice(0, 5).join(' ').replace(/[.?!,]+$/g, '').toUpperCase()
+            ? hookPh.words.map((word) => word.text).slice(0, 5).join(' ').replace(/[.?!,]+$/g, '')
             : '';
           if (hookText && hookText.length >= 3 && dur >= 2.2) {
             ops.push({
@@ -3133,7 +3430,7 @@
           for (const ph of phrases) {
             if (textCount >= (isLongForm ? 6 : 3) || ph.start < 5.0 || ph.start > dur - 1.8) continue;
             if (!ph.hasEmp || ph.start - lastTextT < (isLongForm ? 42.0 : 18.0)) continue;
-            const snippet = ph.text.split(/\s+/).filter((w) => emphasisRe.test(w) || /\d/.test(w)).slice(0, 3).join(' ').toUpperCase();
+            const snippet = selectVerbatimCallout(ph);
             if (snippet.length >= 3) {
               lastTextT = ph.start;
               textCount++;
@@ -3225,6 +3522,12 @@
           .sort((a, b) => b.worth - a.worth) : [];
         for (const hit of sfxCandidates) {
           if (sfxHits.length >= maxSfx || sfxHits.some((t) => Math.abs(t - hit.obs.relT) < sfxGap)) continue;
+          const soundRule = retrieveEditorialResources({
+            category: 'sound', format: activeFormat,
+            matchedObj: Boolean(hit.obs.matchedObj), isCut: Boolean(hit.obs.isCut), strongPeak: Boolean(hit.obs.aWin.isStrongPeak),
+          })[0];
+          if (!soundRule) continue;
+          if (soundRule._knowledgeBase) activeKnowledgeUseIds.add(soundRule.id);
           const kind = hit.obs.isCut || hit.obs.aWin.isStrongPeak ? 'whoosh' : hit.obs.matchedObj ? 'click' : 'pop';
           sfxHits.push(hit.obs.relT);
           const st = snap(vStart + hit.obs.relT);
@@ -3247,6 +3550,7 @@
 
         ops.sort((a, b) => a.t - b.t);
         saveAiBrain();
+        await recordEditorialKnowledgeRun({ format: activeFormat, duration: dur, styles: camPlan.map((item) => item.style) });
 
         const filteredOps = ops.filter((op) => {
           if (activeEditIntensity === 'clean' && (op.kind === 'shake' || op.kind === 'adjustPop')) return false;
@@ -3630,7 +3934,7 @@
         try { localStorage.setItem('sp_ai_edit_ids', JSON.stringify(newIds)); } catch {}
         api.jr(vStart);
 
-        api.Et(`AI Edit complete: ${appliedBlocks.length} blocks placed`, 'circle-check');
+        api.Et(`AI Edit complete: ${appliedBlocks.length} blocks · ${activeKnowledgeUseIds.size} knowledge rules consulted`, 'circle-check');
       } finally {
         api.gl();
         api.Cl();
@@ -3716,6 +4020,158 @@
     setTimeout(() => window.addEventListener('pointerdown', closeOnOut, true), 10);
   }
 
+  async function showEditorialKnowledgeManager() {
+    await ensureEditorialKnowledgeBase();
+    document.getElementById('sp-kb-manager')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'sp-kb-manager';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:10150;background:rgba(0,0,0,.72);display:grid;place-items:center;padding:16px;font:12px/1.45 system-ui,sans-serif;color:#f4f4f5';
+    const panel = document.createElement('section');
+    panel.style.cssText = 'width:min(760px,96vw);max-height:88vh;overflow:auto;background:#141416;border:1px solid rgba(255,255,255,.16);border-radius:12px;box-shadow:0 24px 70px #000;padding:16px';
+    overlay.appendChild(panel);
+
+    const field = (labelText, placeholder, multi = false) => {
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:grid;gap:4px;color:#a1a1aa;font-size:11px';
+      wrap.append(document.createTextNode(labelText));
+      const control = document.createElement(multi ? 'textarea' : 'input');
+      if (!multi) control.type = 'text';
+      control.placeholder = placeholder;
+      control.style.cssText = `width:100%;box-sizing:border-box;padding:8px;border:1px solid rgba(255,255,255,.12);border-radius:6px;background:#0d0d0e;color:#f4f4f5;font:12px/1.4 system-ui,sans-serif;${multi ? 'min-height:72px;resize:vertical' : ''}`;
+      wrap.appendChild(control);
+      return { wrap, control };
+    };
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px';
+    const title = document.createElement('strong');
+    title.textContent = 'Editorial Knowledge Database';
+    title.style.fontSize = '15px';
+    const close = document.createElement('button');
+    close.type = 'button'; close.textContent = 'Close';
+    close.style.cssText = 'padding:6px 10px;border:1px solid rgba(255,255,255,.15);border-radius:6px;background:#202023;color:#fff;cursor:pointer';
+    close.addEventListener('click', () => overlay.remove());
+    header.append(title, close);
+    panel.appendChild(header);
+
+    const privacy = document.createElement('p');
+    privacy.textContent = `Stored in this browser's IndexedDB (${editorialKnowledge.length} rules). Edit-run records store rule IDs and style metrics only—never video, audio, or transcripts. Export the JSON to back it up or move it to another browser.`;
+    privacy.style.cssText = 'margin:0 0 12px;color:#a1a1aa';
+    panel.appendChild(privacy);
+
+    const toolbar = document.createElement('div');
+    toolbar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px';
+    const actionButton = (text) => {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = text;
+      button.style.cssText = 'padding:6px 9px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:#202023;color:#fff;cursor:pointer';
+      toolbar.appendChild(button); return button;
+    };
+    const exportButton = actionButton('Export database JSON');
+    const importButton = actionButton('Import database JSON');
+    const importFile = document.createElement('input'); importFile.type = 'file'; importFile.accept = '.json,application/json'; importFile.hidden = true;
+    toolbar.appendChild(importFile);
+    exportButton.addEventListener('click', async () => {
+      const payload = await window.__spEditorialKB.export();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a'); link.href = url; link.download = 'screenplay-editorial-knowledge.json'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    importButton.addEventListener('click', () => importFile.click());
+    importFile.addEventListener('change', async () => {
+      const file = importFile.files?.[0]; if (!file) return;
+      try {
+        const payload = JSON.parse(await file.text());
+        if (!Array.isArray(payload.entries)) throw new Error('Expected an entries array.');
+        for (const entry of payload.entries) await saveEditorialKnowledgeEntry({ ...entry, builtIn: false });
+        status.textContent = `Imported ${payload.entries.length} knowledge entries.`;
+        renderList();
+      } catch (error) { status.textContent = `Import failed: ${error.message}`; }
+      importFile.value = '';
+    });
+    panel.appendChild(toolbar);
+
+    const status = document.createElement('div');
+    status.style.cssText = 'min-height:18px;margin:4px 0;color:#86efac';
+    panel.appendChild(status);
+
+    const list = document.createElement('div');
+    list.style.cssText = 'display:grid;gap:6px;max-height:270px;overflow:auto;margin-bottom:14px';
+    panel.appendChild(list);
+    const renderList = () => {
+      list.replaceChildren();
+      for (const entry of editorialKnowledge.slice().sort((a, b) => a.title.localeCompare(b.title))) {
+        const card = document.createElement('article');
+        card.style.cssText = 'padding:8px 10px;border:1px solid rgba(255,255,255,.09);border-radius:7px;background:#101011';
+        const name = document.createElement('strong'); name.textContent = `${entry.title}${entry.builtIn ? ' · built-in' : ''}`;
+        const rule = document.createElement('div'); rule.textContent = entry.rule; rule.style.cssText = 'margin-top:3px;color:#d4d4d8';
+        const detail = document.createElement('small'); detail.textContent = `Tags: ${(entry.tags || []).join(', ') || 'none'} · Source: ${entry.source?.title || 'user-added'}${editorialKnowledgeFeedback[entry.id] ? ` · Feedback score ${editorialKnowledgeFeedback[entry.id]}` : ''}`; detail.style.color = '#8b8b94';
+        card.append(name, rule, detail);
+        const feedbackRow = document.createElement('div'); feedbackRow.style.cssText = 'display:flex;gap:5px;margin-top:5px;flex-wrap:wrap';
+        for (const [label, signal] of [['Helpful', 'good'], ['Too repetitive', 'too_spammy'], ['Not relevant', 'not_relevant']]) {
+          const rate = document.createElement('button'); rate.type = 'button'; rate.textContent = label;
+          rate.style.cssText = 'padding:3px 7px;border:1px solid rgba(255,255,255,.12);border-radius:5px;background:#202023;color:#d4d4d8;cursor:pointer';
+          rate.addEventListener('click', async () => {
+            await recordEditorialKnowledgeFeedback(signal, { kbEntryIds: [entry.id], format: activeKnowledgeFormat });
+            status.textContent = `Feedback saved for “${entry.title}”. Future matches will be weighted accordingly.`;
+            renderList();
+          });
+          feedbackRow.appendChild(rate);
+        }
+        card.appendChild(feedbackRow);
+        if (!entry.builtIn) {
+          const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove';
+          remove.style.cssText = 'margin-top:5px;padding:3px 7px;border:1px solid rgba(255,255,255,.12);border-radius:5px;background:#202023;color:#fca5a5;cursor:pointer';
+          remove.addEventListener('click', async () => { await deleteEditorialKnowledgeEntry(entry.id); renderList(); privacy.textContent = `Stored in this browser's IndexedDB (${editorialKnowledge.length} rules). Edit-run records store rule IDs and style metrics only—never video, audio, or transcripts. Export the JSON to back it up or move it to another browser.`; });
+          card.appendChild(remove);
+        }
+        list.appendChild(card);
+      }
+    };
+    renderList();
+
+    const form = document.createElement('form');
+    form.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px';
+    const titleField = field('Rule title', 'e.g. Use a reaction cut only when a real reaction exists');
+    const categoryField = field('Rule category', 'custom, story, pacing, text, sound, motion-design');
+    const tagsField = field('Retrieval tags (comma-separated)', 'matchedObj, newIdea, isCut');
+    const signalsField = field('Trigger signals (comma-separated)', 'matchedObj, isCut, strongPeak, pause, phraseStart');
+    const ruleField = field('Editing rule', 'When this footage/story condition applies, do…', true);
+    const avoidField = field('Do not use when (comma-separated)', 'single subject, weak signal');
+    const sourceField = field('Source / reference', 'URL or note name');
+    const stylesField = field('Preferred edit styles (optional)', 'objectZoom, reframe, pullback, cut');
+    form.append(titleField.wrap, categoryField.wrap, tagsField.wrap, signalsField.wrap);
+    ruleField.wrap.style.gridColumn = '1 / -1'; form.appendChild(ruleField.wrap);
+    form.append(avoidField.wrap, sourceField.wrap, stylesField.wrap);
+    const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Add rule to database';
+    save.style.cssText = 'grid-column:1 / -1;justify-self:start;padding:7px 10px;border:0;border-radius:6px;background:#fff;color:#111;cursor:pointer;font-weight:650';
+    form.appendChild(save);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const rawSource = sourceField.control.value.trim();
+        const looksLikeUrl = /^https?:\/\//i.test(rawSource);
+        await saveEditorialKnowledgeEntry({
+          title: titleField.control.value,
+          rule: ruleField.control.value,
+          category: categoryField.control.value.trim() || 'custom',
+          tags: tagsField.control.value.split(',').map((x) => x.trim()).filter(Boolean),
+          signals: signalsField.control.value.split(',').map((x) => x.trim()).filter(Boolean),
+          avoid: avoidField.control.value.split(',').map((x) => x.trim()).filter(Boolean),
+          styles: stylesField.control.value.split(',').map((x) => x.trim()).filter(Boolean),
+          formats: ['shorts', 'longform'],
+          source: { title: looksLikeUrl ? 'User reference' : (rawSource || 'User-added knowledge'), url: looksLikeUrl ? rawSource : '', note: looksLikeUrl ? '' : rawSource },
+          builtIn: false,
+        });
+        titleField.control.value = ''; categoryField.control.value = ''; tagsField.control.value = ''; signalsField.control.value = ''; ruleField.control.value = ''; avoidField.control.value = ''; sourceField.control.value = ''; stylesField.control.value = '';
+        status.textContent = 'Rule saved. It will be retrieved on the next AI edit when its tags match.';
+        renderList();
+        privacy.textContent = `Stored in this browser's IndexedDB (${editorialKnowledge.length} rules). Edit-run records store rule IDs and style metrics only—never video, audio, or transcripts. Export the JSON to back it up or move it to another browser.`;
+      } catch (error) { status.textContent = error.message; }
+    });
+    panel.appendChild(form);
+    overlay.addEventListener('click', (event) => { if (event.target === overlay) overlay.remove(); });
+    document.body.appendChild(overlay);
+  }
+
   function toggleAiMenu(aiBtn) {
     if (activeRunRunning) {
       activeRunCancelled = true;
@@ -3773,6 +4229,11 @@
         </div>
 
         <div class="sp-am-sec">
+          <button type="button" data-kb-open style="width:100%;padding:7px 8px;border:1px solid rgba(255,255,255,.12);border-radius:6px;background:rgba(255,255,255,.05);color:#f4f4f5;text-align:left;cursor:pointer">Editorial Knowledge Database · ${editorialKnowledge.length || 'loading'} rules</button>
+          <div style="font-size:10px;color:var(--ui-ink-2,#a1a1aa);margin-top:4px">Source-backed editing rules, custom notes, and feedback</div>
+        </div>
+
+        <div class="sp-am-sec">
           <div class="sp-am-row" style="margin-bottom:6px">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-cap-toggle ${selectedCaptionStyle !== 'none' ? 'checked' : ''}/>Captions</label>
           </div>
@@ -3798,6 +4259,10 @@
         selectedCaptionStyle = e.target.checked ? 'opus_bold' : 'none';
         try { localStorage.setItem('sp_caption_preset', selectedCaptionStyle); } catch {}
         render();
+      });
+      menu.querySelector('[data-kb-open]')?.addEventListener('click', () => {
+        menu.remove();
+        showEditorialKnowledgeManager();
       });
       const applyWordColor = (col) => {
         agentConfig.captionWordColor = col;
