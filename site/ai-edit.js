@@ -1239,7 +1239,8 @@
     // duration. Deliberately repeated clips at different times remain intact.
     const seenVideoWindows = new Set();
     for (const video of videos) {
-      const key = `${video.asset?.id || video.mediaId || ''}|${round3(video.start)}|${round3(video.duration)}`;
+      const mediaId = video.clips?.[0]?.mediaId || video.asset?.id || video.mediaId || '';
+      const key = `${mediaId}|${round3(video.start)}|${round3(video.duration)}`;
       if (!key.startsWith('|') && seenVideoWindows.has(key) && video.win?.id && typeof api.ro === 'function') {
         try { api.ro(video.win.id); } catch {}
       } else if (!key.startsWith('|')) {
@@ -3762,6 +3763,7 @@
   function ensureUI() {
     injectStyles();
     hideLogoFallback();
+    if (window.__spAi?.project) normalizeVideoWorkspace(window.__spAi);
 
     if (!didInitWorkspace && window.__spAi?.project) {
       const { videos } = findTimelineVideos(window.__spAi);
