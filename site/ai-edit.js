@@ -187,6 +187,10 @@
   const saveAiBrain = () => {
     try { localStorage.setItem('sp_ai_brain', JSON.stringify(aiBrain)); } catch {}
   };
+  try {
+    const persistedBrain = JSON.parse(localStorage.getItem('sp_ai_brain') || 'null');
+    if (!persistedBrain?.editorialResources) saveAiBrain();
+  } catch { saveAiBrain(); }
 
   // Asset selection stays metadata-first so Drive assets can be added later
   // without coupling the browser editor to Google Drive downloads.
@@ -3931,7 +3935,11 @@
     [/nothing copied|paste/i, 'Paste'],
     [/relink/i, 'Relink'],
     [/remove from the pool|remove/i, 'Remove'],
-    [/record.*voice|voice.?over/i, 'Voice'],
+    [/record.*voice|record.*recorder|voice.?over/i, 'Voice'],
+    [/use framing/i, 'Framing'],
+    [/depth of field/i, 'DOF'],
+    [/camera shake/i, 'Shake'],
+    [/motion blur/i, 'Blur'],
     [/speak a line|speak/i, 'Speak'],
     [/subtitle|caption/i, 'Subtitle'],
     [/taskbar/i, 'Taskbar'],
