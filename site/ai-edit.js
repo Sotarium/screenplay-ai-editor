@@ -229,17 +229,18 @@
         textReveal: { useFor: ['keyPhrase', 'label', 'stat'], mapTo: ['textClip'], maxPerMinute: 4 },
         bounceEntrance: { useFor: ['heroAsset', 'stat', 'title'], mapTo: ['textClip', 'cam'], maxPerMinute: 3 },
         motionBlurEase: { useFor: ['swiftTransform', 'lineReveal'], mapTo: ['motionBlur'], onlyOnFastMoves: true },
-        animatedArrow: { useFor: ['visualProof', 'detail'], mapTo: ['arrowPtr'], requiresMatchedObject: true },
         cameraTransform: { useFor: ['reveal', 'punchIn', 'pullback'], mapTo: ['cam'], splineEase: true, preferSubtlePush: true },
         pivotAwareScale: { useFor: ['standingSubject', 'product'], mapTo: ['cam'], anchor: 'feet-or-object-base' },
         titleSafeTypography: { useFor: ['allText'], mapTo: ['textClip'], maxFontsPerScene: 2, margin: 0.10, leadSec: 0.20 },
         splineEasing: { useFor: ['allAnimatedTransforms'], mapTo: ['cam', 'motionBlur'], curve: 'ease-in-out', avoidLinear: true },
-        negativeSpace: { useFor: ['speakerAndGraphic'], mapTo: ['textClip', 'arrowPtr'], keepGraphicOppositeSubject: true },
+        negativeSpace: { useFor: ['speakerAndGraphic'], mapTo: ['textClip'], keepGraphicOppositeSubject: true },
         progressionGraphic: { useFor: ['orderedSequence', 'chapterTransition'], mapTo: ['planCue', '3dPrompt'], supported: false, style: 'clean-numbered-3d-card' },
       },
       guardrails: [
         'Choose a technique only when transcript, object, pacing, or section structure supports it.',
         'Prefer one visual idea per beat; do not stack bounce, shake, glow, and blur on ordinary speech.',
+        'Visual overlays may only use an explicitly matched asset from /assets/vfx/manifest.json; if no asset matches, add none and say so.',
+        'Never synthesize circles, arrows, boxes, or other custom visual-overlay geometry.',
         'For unsupported Fusion nodes, emit a plan cue and use the closest existing primitive instead of pretending to execute it.',
         'Reuse an asset only when its type and tags match the spoken intent; never add random decoration.',
       ],
@@ -522,48 +523,6 @@
     return added;
   }
 
-  function chooseMatchingImage(api, text = '') {
-    const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
-    const images = Object.values(api.media || {}).filter((m) => m?.kind === 'image');
-    return images
-      .map((m) => ({ media: m, score: words.reduce((n, w) => n + (String(m.name || '').toLowerCase().includes(w) ? 1 : 0), 0) }))
-      .sort((a, b) => b.score - a.score)[0]?.score > 0
-      ? images.find((m) => words.some((w) => String(m.name || '').toLowerCase().includes(w)))
-      : null;
-  }
-
-  function addAiImageClip(api, comp, media, start, duration, aimX, aimY) {
-    if (!comp || !media?.id || media.kind !== 'image') return null;
-    comp.audioTracks = Math.max(1, Number(comp.audioTracks) || 0);
-    comp.tracks = Math.max(comp.audioTracks + 1, Number(comp.tracks) || 0);
-    const clip = {
-      id: typeof api.ht === 'function' ? api.ht() : `ai-image-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      mediaId: media.id,
-      kind: 'image',
-      track: comp.audioTracks,
-      start: Math.max(0, round3(start)),
-      duration: Math.max(0.2, round3(duration)),
-      offset: 0,
-      title: `AI Visual · ${String(media.name || 'image').replace(/\.[^.]+$/, '')}`,
-      theme: 'light',
-      customColor: '#38bdf8',
-      w: media.width || 640,
-      h: media.height || 640,
-      x: clamp(Number(aimX) || 0.5, 0.16, 0.84),
-      y: clamp(Number(aimY) || 0.5, 0.16, 0.84),
-      scale: 0.34,
-      rotation: 0,
-      dip: 70,
-      entrance: { kind: 'fade', dir: 'up', duration: 0.28 },
-      exit: { kind: 'fade', dir: 'down', duration: 0.24 },
-      _aiEdit: true,
-      _aiVisualization: true,
-    };
-    comp.clips.push(clip);
-    if (typeof api.Ds === 'function') api.Ds(comp);
-    return clip;
-  }
-
   function build3DPrompt(spec = {}) {
     const d = aiBrain.threeDPrompting || DEFAULT_BRAIN.threeDPrompting;
     const type = String(spec.template || spec.task || 'trackedText').replace(/\s+/g, '').toLowerCase();
@@ -738,6 +697,16 @@
     return `${m}:${rem}`;
   }
 
+  // VFX assets must have an explicit, typed entry in the checked-in manifest.
+  let aiVfxManifestPromise = null;
+  async function getAiVfxAsset(id, expectedType) {
+    if (!aiVfxManifestPromise) {
+      aiVfxManifestPromise = fetch('/assets/vfx/manifest.json').then((r) => r.ok ? r.json() : null).catch(() => null);
+    }
+    const manifest = await aiVfxManifestPromise;
+    return manifest?.assets?.find((asset) => asset.id === id && asset.type === expectedType) || null;
+  }
+
   // Load the credited light-leak texture lazily for the custom overlay pass.
   let aiLightLeakTexture = null;
   const getAiLightLeakTexture = () => {
@@ -753,7 +722,7 @@
     const actions = proj?.actions;
     if (!actions?.length) return;
     for (const act of actions) {
-      if (act.kind === 'lightLeak' && !act.disabled) {
+      if (act.kind === 'lightLeak' && act.assetId === 'light-leak-7-frame' && !act.disabled) {
         const start = Number(act.start) || 0;
         const dur = Math.max(0.1, Number(act.duration) || 1.7);
         const elapsed = curTime - start;
@@ -769,46 +738,7 @@
         ctx.restore();
         continue;
       }
-      if (act.kind !== 'circle' || !act.drawRedRing || act.disabled) continue;
-      const start = act.start || 0;
-      const dur = Math.max(0.1, act.duration || 1.5);
-      if (curTime < start || curTime > start + dur) continue;
-
-      const elapsed = curTime - start;
-      const drawIn = clamp(elapsed / 0.30, 0, 1);
-      const fadeOut = curTime > start + dur - 0.22 ? clamp((start + dur - curTime) / 0.22, 0, 1) : 1;
-
-      const cx = (act.x ?? 0.5) * proj.width;
-      const cy = (act.y ?? 0.5) * proj.height;
-      const rx = Math.max(28, ((act.width ?? 0.22) * proj.width) * 0.5);
-      const ry = Math.max(28, ((act.height ?? 0.22) * proj.height) * 0.5);
-
-      ctx.save();
-      ctx.globalAlpha = fadeOut;
-      ctx.translate(cx, cy);
-      ctx.rotate(((act.rotation || 0) * Math.PI) / 180);
-
-      const lw = Math.max(5, Math.min(16, proj.width * 0.0065));
-      ctx.lineWidth = lw;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = act.ringColor || '#ef4444';
-      ctx.shadowColor = 'rgba(239, 68, 68, 0.65)';
-      ctx.shadowBlur = lw * 1.8;
-
-      const endAng = -Math.PI / 2 + drawIn * Math.PI * 2.08;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, -Math.PI / 2, endAng);
-      ctx.stroke();
-
-      // Subtle second inner highlight stroke for hand-drawn pop
-      if (drawIn > 0.6) {
-        ctx.globalAlpha = fadeOut * 0.35;
-        ctx.lineWidth = lw * 0.5;
-        ctx.beginPath();
-        ctx.ellipse(2, -1, rx * 1.03, ry * 1.03, 0.06, -Math.PI / 2, endAng);
-        ctx.stroke();
-      }
-      ctx.restore();
+      // No procedural shapes/pointers are rendered; overlays must be manifest assets.
     }
   };
 
@@ -2250,8 +2180,6 @@
     const camBlocks = appliedBlocks.filter((b) => b.kind === 'camTransform').sort((a, b) => a.start - b.start);
     const mbBlocks = appliedBlocks.filter((b) => b.kind === 'motionBlur');
     const shakeBlocks = appliedBlocks.filter((b) => b.kind === 'camNoise');
-    const circleBlocks = appliedBlocks.filter((b) => b.kind === 'circle');
-
     const issues = [];
 
     // 1. Measure real vocal-sync alignment (% of cuts/zooms near vocal peaks or motion spikes)
@@ -2329,17 +2257,6 @@
         type: 'fill_gap',
         time: primaryVideo.start + missedPeak.relT,
         desc: `${fmtTime(missedPeak.relT)} · Missed vocal peak (energy ${Math.round(missedPeak.aWin.energy * 100)}%) — add punch zoom`,
-      });
-    }
-
-    // 7. Unhighlighted object hit
-    const strongObjObs = observations.find((o) => o.matchedObj && o.matchedObj.ring && circleBlocks.every((cb) => Math.abs((cb.start - primaryVideo.start) - o.relT) > 1.5));
-    if (strongObjObs) {
-      issues.push({
-        type: 'add_ring',
-        time: primaryVideo.start + strongObjObs.relT,
-        obs: strongObjObs,
-        desc: `${fmtTime(strongObjObs.relT)} · Missed red circle highlight on "${strongObjObs.matchedObj.label}"`,
       });
     }
 
@@ -3245,7 +3162,7 @@
         }
         picked.sort((a, b) => a.obs.relT - b.obs.relT);
 
-        // Plan MULTI-TOOL Editorial Operations (Zooms, Text Callouts, DOF Focus, Color Pop, Arrows/Circles)
+        // Plan supported editorial operations; VFX overlays require a manifest asset match.
         const ops = [];
         const camPlan = [];
         // A hook is earned by an actual opening signal. Do not stamp the same
@@ -3525,22 +3442,7 @@
           }
         }
 
-        // Pro Tool F: Red Circle + Animated Arrow Pointer onto real matched objects / visual props!
-        const ringHits = [];
-        for (const obs of observations) {
-          if (obs.relT < 0.7 || obs.relT > dur - 0.6) continue;
-          const isMatchedRing = obs.matchedObj?.ring;
-          const isDetailProp = !isMatchedRing && obs.hasOffCenterObject && obs.objectWorth >= 0.72 && obs.aWin.speechBurst;
-          if ((isMatchedRing || isDetailProp) && ringHits.every((r) => Math.abs(r.relT - obs.relT) >= 5.5)) {
-            ringHits.push(obs);
-            const absT = snap(vStart + obs.relT);
-            const ax = obs.matchedObj ? obs.matchedObj.x : obs.objX;
-            const ay = obs.matchedObj ? obs.matchedObj.y : obs.objY;
-            const lbl = obs.matchedObj ? obs.matchedObj.label : 'Visual Detail';
-            ops.push({ kind: 'circle', t: absT, focusT: absT, aimX: ax, aimY: ay, label: lbl });
-            ops.push({ kind: 'arrowPtr', t: absT, focusT: absT, aimX: ax, aimY: ay, label: lbl });
-          }
-        }
+        // No procedural circle, arrow, box, or other custom-geometry overlays are generated.
 
         // Pro Tool G: sound effects are earned, not sprayed. Only use a real
         // transient/object/cut moment, space them out, and keep long-form sparse.
@@ -3562,25 +3464,12 @@
           ops.push({ kind: 'sfx', t: st, focusT: st, sfxKind: kind, volume: round2(clamp(0.18 + hit.worth * 0.22, 0.18, 0.38)), label: `${kind} SFX`, worth: hit.worth, ruleId: 'sfx-under-speech', spokenCue: wordCue, reason: `Sparse ${kind} cue from ${hit.obs.isCut ? 'visual cut' : hit.obs.matchedObj ? `matched object ${hit.obs.matchedObj.label}` : 'audio transient'}; speech ducking applies${wordCue ? ` near “${wordCue}”` : ''}.` });
         }
 
-        // Pro Tool H: add an image visualization only when the spoken object
-        // has a matching imported image. Otherwise leave the frame clean.
-        const imageHits = [];
-        for (const obs of observations) {
-          if (!obs.matchedObj || obs.matchedObj.worth < 0.78 || obs.relT < 0.8 || obs.relT > dur - 0.8) continue;
-          const nearbyText = mappedWords.filter((w) => Math.abs(w.start - obs.relT) < 0.9).map((w) => w.text).join(' ');
-          const image = chooseMatchingImage(api, `${obs.matchedObj.label} ${nearbyText}`);
-          if (!image || imageHits.some((t) => Math.abs(t - obs.relT) < 8.0)) continue;
-          imageHits.push(obs.relT);
-          const it = snap(vStart + obs.relT + 0.04);
-          ops.push({ kind: 'imageOverlay', t: it, focusT: it, mediaId: image.id, dur: snap(Math.min(1.8, Math.max(0.9, vEnd - it))), aimX: obs.matchedObj.x, aimY: obs.matchedObj.y, label: `Visualize ${obs.matchedObj.label}`, worth: obs.matchedObj.worth });
-          if (imageHits.length >= (isLongForm ? 3 : 5)) break;
-        }
-
         // A warm light-leak is a semantic accent, not a repeating transition preset.
-        const lightLeakCues = window.SPAudio?.selectLightLeakCues?.(phrases, { duration: dur, maxCues: 2, minSpacing: 12 }) || [];
+        const lightLeakAsset = await getAiVfxAsset('light-leak-7-frame', 'canvas-overlay-texture');
+        const lightLeakCues = lightLeakAsset ? (window.SPAudio?.selectLightLeakCues?.(phrases, { duration: dur, maxCues: 2, minSpacing: 12 }) || []) : [];
         for (const cue of lightLeakCues) {
           const at = snap(vStart + cue.start);
-          ops.push({ kind: 'lightLeak', t: at, focusT: at, dur: cue.duration, opacity: 0.28, label: 'Speech-matched light leak', spokenCue: cue.text });
+          ops.push({ kind: 'lightLeak', assetId: lightLeakAsset.id, t: at, focusT: at, dur: cue.duration, opacity: 0.28, label: lightLeakAsset.name, spokenCue: cue.text });
         }
 
         ops.sort((a, b) => a.t - b.t);
@@ -3596,6 +3485,7 @@
         // transcript/plan. It does not pretend to verify face overlap or sound
         // waveform peak alignment when those signals are unavailable.
         const reviewNotes = [];
+        if (!lightLeakAsset || !lightLeakCues.length) reviewNotes.push('No suitable VFX manifest asset matched this edit; no visual overlay was added.');
         const reviewPassLimit = qualityMode === 'thorough' ? 3 : 1;
         const speechRuleEnabled = ['keep', 'change'].includes(getEditingRule('sfx-under-speech', editingRules)?.status);
         const profileTargetCpm = Number(aiBrain.referenceVideoProfile?.cutCadencePerMin || learnedProfile?.targetCutsPerMin || aiBrain.targetCutsPerMin || 6.5);
@@ -3644,10 +3534,7 @@
           if (op.kind === 'focus') return { label: 'Subject DOF Focus', reason: 'Soft background blur on close story line' };
           if (op.kind === 'adjustPop') return { label: op.label, reason: 'Climax brightness & contrast punch' };
           if (op.kind === 'shake') return { label: 'Impact Micro-Shake', reason: 'Top transient vocal accent' };
-          if (op.kind === 'circle') return { label: `Red Ring (${op.label})`, reason: 'Matched speech visual highlight' };
-          if (op.kind === 'arrowPtr') return { label: `Pointer Arrow (${op.label})`, reason: 'Direct viewer cue to object' };
           if (op.kind === 'sfx') return { label: `${op.label} · ${Math.round(op.worth * 100)}% worth`, reason: op.reason || 'Transient/object moment earned a restrained audio accent' };
-          if (op.kind === 'imageOverlay') return { label: op.label, reason: 'Matching imported image correlated with the spoken object; smooth fade in/out' };
           if (op.kind === 'lightLeak') return { label: op.label, reason: `Light/reveal/wonder cue in spoken phrase: “${String(op.spokenCue || '').slice(0, 72)}”` };
           return { label: op.kind, reason: 'Timeline effect' };
         };
@@ -3679,33 +3566,7 @@
           }
         }
 
-        // Motion-design cues are intentionally sparse. Existing primitives are
-        // applied automatically; Fusion-only ideas remain transparent plan cues.
-        const motionCueLimit = isLongForm ? 6 : 3;
-        const motionCues = [];
-        let lastMotionCueT = -24;
-        for (const ph of phrases) {
-          if (motionCues.length >= motionCueLimit || ph.start < (isLongForm ? 10 : 4) || ph.start > dur - 2) continue;
-          if (ph.start - lastMotionCueT < (isLongForm ? 34 : 16) || !ph.hasEmp) continue;
-          const asset = chooseAssetSource(ph.text);
-          const intent = asset.intent;
-          const style = intent.tag === 'title' ? 'textReveal' : intent.tag === 'stat' ? 'bounceEntrance' : intent.tag === 'proof' ? 'animatedArrow' : 'layeredComposition';
-          const supported = style === 'textReveal' || style === 'bounceEntrance' || style === 'animatedArrow';
-          lastMotionCueT = ph.start;
-          motionCues.push({
-            id: `motion_${Math.round(ph.start * 10)}`,
-            time: vStart + ph.start,
-            label: `Motion cue · ${style}`,
-            reason: supported
-              ? `${intent.tag} beat; use ${asset.sourceLabel} when a matching asset is available`
-              : `Fusion-style layered composition cue; safe fallback is existing text/camera primitives`,
-            assetSource: asset.sourceId,
-            ruleId: 'contextual-effect',
-            spokenCue: ph.text.slice(0, 120),
-            preDone: false,
-          });
-        }
-        planEntries.push(...motionCues);
+        // Do not invent unsupported VFX cues; an absent manifest match means no overlay.
 
         if (aiBrain.referenceStyle?.enabled && getEditingRule('impact-frame', editingRules)?.status !== 'drop') {
           const styleProfile = isLongForm ? aiBrain.referenceStyle.longform : aiBrain.referenceStyle.shorts;
@@ -3822,7 +3683,7 @@
             if (activeRunCancelled) break;
             const op = filteredOps[idx];
             updateRunProgress('Applying', `${idx + 1} of ${filteredOps.length} · ${op.kind}`, 60 + ((idx + 1) / Math.max(1, filteredOps.length)) * 30);
-            const rowHint = (op.kind === 'circle' || op.kind === 'arrowPtr') ? 'actions' : op.kind === 'sfx' ? 'audio' : op.kind === 'textClip' || op.kind === 'adjustPop' || op.kind === 'imageOverlay' ? 'video' : 'camera';
+            const rowHint = op.kind === 'sfx' ? 'audio' : op.kind === 'textClip' || op.kind === 'adjustPop' ? 'video' : 'camera';
             scrollTimelineToTime(op.t);
             const tlPt = getTimelinePoint(winId, vStart, dur, op.t, rowHint);
             cursors.editing.setTarget(tlPt.x, tlPt.y);
@@ -3941,36 +3802,6 @@
                 if (api.Kt(lensBlk)) api.rG(lensBlk, { distortion: 0, edgeBlur: 0, vignette: op.vig });
                 api.EV(proj, lensBlk.id);
               }
-            } else if (op.kind === 'circle') {
-              cursors.editing.setLabel('Editing');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
-              const circBlk = api.ds('circle', op.t);
-              if (circBlk) {
-                registerBlk(circBlk);
-                circBlk.drawRedRing = true;
-                circBlk.ringColor = '#ef4444';
-                circBlk.duration = Math.min(1.6, Math.max(0.8, vEnd - op.t));
-                const ringTarget = mapSubjectToCamera(primaryVideo, op.aimX, op.aimY, 1);
-                circBlk.x = ringTarget.x;
-                circBlk.y = ringTarget.y;
-                circBlk.width = 0.22;
-                circBlk.height = 0.24;
-                await runConfigHandoff();
-              }
-            } else if (op.kind === 'arrowPtr') {
-              cursors.editing.setLabel('Editing');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#3b82f6');
-              const arrBlk = api.ds('arrow', op.t);
-              if (arrBlk) {
-                registerBlk(arrBlk);
-                arrBlk.duration = Math.min(1.5, Math.max(0.8, vEnd - op.t));
-                const tgt = mapSubjectToCamera(primaryVideo, op.aimX, op.aimY, 1);
-                arrBlk.toX = tgt.x;
-                arrBlk.toY = tgt.y;
-                arrBlk.x = clamp(tgt.x > 0.5 ? tgt.x - 0.16 : tgt.x + 0.16, 0.12, 0.88);
-                arrBlk.y = clamp(tgt.y > 0.5 ? tgt.y - 0.12 : tgt.y + 0.12, 0.12, 0.88);
-                await runConfigHandoff();
-              }
             } else if (op.kind === 'sfx') {
               cursors.editing.setLabel('SFX');
               cursors.rippleClick(tlPt.x, tlPt.y, '#f59e0b');
@@ -3981,21 +3812,13 @@
                 registerBlk(sfxClip);
                 await runConfigHandoff();
               }
-            } else if (op.kind === 'imageOverlay') {
-              cursors.editing.setLabel('Visual');
-              cursors.rippleClick(tlPt.x, tlPt.y, '#38bdf8');
-              const imageMedia = (api.media || {})[op.mediaId];
-              const imageClip = addAiImageClip(api, primaryVideo.comp, imageMedia, Math.max(0, op.t - vStart), op.dur, op.aimX, op.aimY);
-              if (imageClip) {
-                registerBlk(imageClip);
-                await runConfigHandoff();
-              }
-            } else if (op.kind === 'lightLeak') {
+            } else if (op.kind === 'lightLeak' && await getAiVfxAsset(op.assetId, 'canvas-overlay-texture')) {
               cursors.editing.setLabel('Visual');
               cursors.rippleClick(tlPt.x, tlPt.y, '#f59e0b');
               const action = {
                 id: typeof api.ht === 'function' ? api.ht() : `ai-light-leak-${Date.now()}-${idx}`,
                 kind: 'lightLeak',
+                assetId: op.assetId,
                 start: op.t,
                 duration: op.dur,
                 opacity: op.opacity,

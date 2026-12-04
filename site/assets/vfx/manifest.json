@@ -11,7 +11,12 @@
       "license": "CC BY 3.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
       "modification": "Frame sampled at 1 second and scaled to 1280x720; used with screen compositing over the picture.",
-      "integration": "Editing-agent custom canvas overlay, selected only for matching transcript semantics; not an ordinary timeline video clip."
+      "integration": "Editing-agent custom canvas overlay, selected only for matching transcript semantics; not an ordinary timeline video clip.",
+      "thumbnailFile": "light-leak-7-frame.thumb.webp",
+      "sizeBytes": 434002,
+      "dateAdded": 1796352388088,
+      "width": 1280,
+      "height": 720
     },
     {
       "id": "light-leaks-source",
@@ -22,11 +27,21 @@
       "creator": "VFX FOOTAGE",
       "license": "CC BY 3.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
-      "integration": "Retained as the source for the included still; not inserted directly into the timeline."
+      "integration": "Retained as the source for the included still; not inserted directly into the timeline.",
+      "thumbnailFile": "light-leaks-source.thumb.webp",
+      "sizeBytes": 1947318,
+      "dateAdded": 1796352174134,
+      "width": 1280,
+      "height": 720,
+      "duration": 30
     }
   ],
   "excludedTypes": [
-    "film grain", "RGB glitch", "lower thirds", "Lottie animation packs"
+    "film grain",
+    "RGB glitch",
+    "lower thirds",
+    "Lottie animation packs"
   ],
-  "credits": "CREDITS.md"
+  "credits": "CREDITS.md",
+  "generated": "2026-12-04T22:09:22.045Z"
 }
