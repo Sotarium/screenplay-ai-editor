@@ -1,4 +1,11 @@
 (() => {
+  // Load the cut/audio helpers (window.SPAudio). Needed only when an AI Edit runs, so async is fine.
+  if (!window.SPAudio && !document.querySelector('script[data-sp-audio]')) {
+    const sa = document.createElement('script');
+    sa.src = './ai-audio.js';
+    sa.dataset.spAudio = '1';
+    document.head.appendChild(sa);
+  }
   const BTN_ID = 'sp-ai-edit-btn';
   const CAP_BTN_ID = 'sp-captions-btn';
   const CAP_MENU_ID = 'sp-captions-menu';
@@ -17,6 +24,7 @@
     viewingThink: true,
     autocut: true,
     minSilence: 0.75,
+    cutLevel: 'balanced', // relaxed | balanced | tight (transcript-based cutting)
     editing: true,
     autoconfig: true,
     threeD: true,
@@ -263,18 +271,27 @@
   };
 
   async function ensureAiSfxMedia(api, kind) {
-    const name = BUILTIN_SFX[kind] || BUILTIN_SFX.pop;
+    // Prefer curated packs from /assets/sfx (see scripts/build-sfx-manifest.js);
+    // fall back to the three legacy built-in sounds if no manifest exists.
+    const SPA = window.SPAudio;
+    const manifest = SPA ? await SPA.loadManifest() : null;
+    const pick = SPA ? SPA.pickSfx(manifest, kind) : null;
+    const legacy = BUILTIN_SFX[kind] || BUILTIN_SFX.pop;
+    const name = pick ? `${pick.pack}-${pick.file.split('/').pop()}` : legacy;
+    const url = pick ? `/assets/sfx/${pick.file}` : `/sfx/${legacy}`;
+    const mime = /\.ogg$/i.test(name) ? 'audio/ogg' : /\.mp3$/i.test(name) ? 'audio/mpeg' : 'audio/wav';
     const existing = Object.values(api.media || {}).find((m) => m?.name === name && m.kind === 'audio');
     if (existing) return existing;
     if (typeof api.aa !== 'function') return null;
     try {
-      const resp = await fetch(`/sfx/${name}`);
-      if (!resp.ok) return null;
+      const resp = await fetch(url);
+      if (!resp.ok) { console.warn('[ai-edit] SFX load failed', url, resp.status); return null; }
       const blob = await resp.blob();
-      const media = await api.aa(new File([blob], name, { type: 'audio/wav' }));
+      const media = await api.aa(new File([blob], name, { type: mime }));
       if (media && typeof api.Os === 'function') api.Os(media);
       return media || null;
-    } catch {
+    } catch (err) {
+      console.warn('[ai-edit] SFX load error', url, err);
       return null;
     }
   }
@@ -1428,7 +1445,7 @@
       ctx = new AudioCtx();
       const decoded = await Promise.race([
         ctx.decodeAudioData(buf),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Audio decode timeout')), 8000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Audio decode timeout')), 45000)),
       ]);
       const ch0 = decoded.getChannelData(0);
       const sr = decoded.sampleRate;
@@ -1496,7 +1513,9 @@
         silentSpans,
         hasAudio: decoded.numberOfChannels > 0 && decoded.duration > 0,
       };
-    } catch {
+    } catch (err) {
+      console.warn('[ai-edit] audio decode failed:', err);
+      decodeAudioTrack.lastError = err?.message || String(err);
       return null;
     } finally {
       if (ctx) ctx.close().catch(() => {});
@@ -2715,7 +2734,25 @@
         const editorialProfile = isLongForm
           ? { targetCutsPerMin: 2.8, minBeatSec: 12.0, maxCalmHoldSec: 38.0, captionMaxWords: 7 }
           : { targetCutsPerMin: 6.5, minBeatSec: 6.5, maxCalmHoldSec: 18.0, captionMaxWords: 3 };
-        const silentSpans = agentConfig.autocut ? (audioInfo?.silentSpans || []) : [];
+        // Cut list = dead air + (when a transcript exists) filler words, stutters and long
+        // gaps between words. Falls back to plain silence spans if ai-audio.js is missing.
+        let cutResult = null;
+        const silentSpans = (() => {
+          if (!agentConfig.autocut) return [];
+          const baseSpans = audioInfo?.silentSpans || [];
+          if (!window.SPAudio) return baseSpans;
+          cutResult = window.SPAudio.buildCutSpans({
+            words: wordChunks,
+            silentSpans: baseSpans,
+            duration: origDur,
+            clipOffset: primaryVideo.clipOffset || 0,
+            level: agentConfig.cutLevel || 'balanced',
+          });
+          return cutResult.spans;
+        })();
+        if (agentConfig.autocut && !audioInfo) {
+          api.Et(`Auto Cut: audio could not be decoded (${decodeAudioTrack.lastError || 'unknown error'})${wordChunks.length ? ', using transcript only' : ''}`, 'circle-alert');
+        }
         let timeMap = (t) => t;
         if (silentSpans.length > 0) {
           const ac0 = getTimelinePoint(winId, vStart, origDur, vStart + silentSpans[0].start, 'video');
@@ -2723,7 +2760,8 @@
           cursors.autocut.show();
           const cutWait = 135;
 
-          for (let i = 0; i < silentSpans.length; i++) {
+          // Animate only the first dozen cuts; the rest are applied instantly so long edits don't stall.
+          for (let i = 0; i < Math.min(silentSpans.length, 12); i++) {
             if (activeRunCancelled) break;
             const s = silentSpans[i];
             const pt = getTimelinePoint(winId, vStart, origDur, vStart + s.start, 'video');
@@ -2738,6 +2776,12 @@
           const cutRes = applyAutoCutSilence(api, primaryVideo, silentSpans);
           timeMap = cutRes.mapTime;
           cursors.autocut.hide();
+          if (cutRes.cutsRemoved > 0 && cutResult) {
+            const st = cutResult.stats;
+            api.Et(`Auto Cut removed ${cutResult.removed}s (gaps ${st.gaps}s, fillers ${st.fillers}s, stutters ${st.stutters}s, silence ${st.silences}s)`, 'circle-check');
+          } else if (cutRes.cutsRemoved === 0) {
+            api.Et('Auto Cut found cuts but skipped them: result would be under 30% of the original length', 'circle-alert');
+          }
           if (cutRes.cutsRemoved > 0) {
             // Red rounded markers show exactly where the Cutting Agent removed material.
             // Short cuts are squares; longer removals grow into timeline rectangles.
@@ -3268,7 +3312,7 @@
         };
 
         const planEntries = [
-          ...silentSpans.map((s, idx) => ({ id: `cut_${idx}`, time: s.start, label: 'Auto Cut Silence', reason: `${(s.end - s.start).toFixed(1)}s zero-talking gap removed`, preDone: true })),
+          ...silentSpans.map((s, idx) => ({ id: `cut_${idx}`, time: s.start, label: `Auto Cut · ${s.reason || 'silence'}`, reason: `${(s.end - s.start).toFixed(1)}s removed (${s.reason || 'silence'})`, preDone: true })),
           ...filteredOps.map((op, idx) => ({ id: `op_${idx}`, time: op.t, ...describeOp(op) })),
         ];
         if (isLongForm) {
@@ -3572,7 +3616,7 @@
               cursors.rippleClick(tlPt.x, tlPt.y, '#f59e0b');
               const sfxMedia = await ensureAiSfxMedia(api, op.sfxKind);
               const sfxTrack = audioInfo?.hasAudio === false ? 0 : 1;
-              const sfxClip = addAiAudioClip(api, primaryVideo.comp, sfxMedia, Math.max(0, op.t - vStart), op.volume, sfxTrack);
+              const sfxClip = addAiAudioClip(api, primaryVideo.comp, sfxMedia, Math.max(0, op.t - vStart), window.SPAudio ? window.SPAudio.duckVolume(audioInfo, Math.max(0, op.t - vStart), op.volume) : op.volume, sfxTrack);
               if (sfxClip) {
                 registerBlk(sfxClip);
                 await runConfigHandoff();
