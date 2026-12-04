@@ -1294,6 +1294,47 @@
     }
   }
 
+  // Interactive playback prioritizes continuous frames over decorative
+  // compositor work. This is temporary: paused preview and final Render keep
+  // the project's configured effects and quality.
+  function installPlaybackPerformanceGuard(api) {
+    if (!api?.vS || api.vS.__spPlaybackGuard) return;
+    const originalPlay = api.vS;
+    const originalPause = api.Rn;
+    let saved = null;
+    const guardedPlay = (...args) => {
+      if (!saved) {
+        saved = {
+          previewRes: api.state?.previewRes,
+          everyFrame: api.state?.everyFrame,
+          compositionEffects: api.state?.compositionEffects,
+        };
+      }
+      try {
+        if (api.state) {
+          api.state.everyFrame = false;
+          api.state.compositionEffects = false;
+          if (typeof api.w$ === 'function' && api.state.previewRes > 0.25) api.w$(0.25);
+        }
+        localStorage.setItem('stageos.everyFrame', '0');
+      } catch {}
+      return originalPlay(...args);
+    };
+    const guardedPause = (...args) => {
+      const result = originalPause?.(...args);
+      if (saved && api.state) {
+        api.state.everyFrame = saved.everyFrame ?? false;
+        api.state.compositionEffects = saved.compositionEffects;
+        if (typeof api.w$ === 'function') api.w$(saved.previewRes || 0.5);
+        saved = null;
+      }
+      return result;
+    };
+    guardedPlay.__spPlaybackGuard = true;
+    api.vS = guardedPlay;
+    if (originalPause) api.Rn = guardedPause;
+  }
+
   async function decodeAudioTrack(assetUrl, clipOffset, clipDur, minSilenceSec = 0.75) {
     if (!assetUrl) return null;
     let ctx;
@@ -3763,7 +3804,10 @@
   function ensureUI() {
     injectStyles();
     hideLogoFallback();
-    if (window.__spAi?.project) normalizeVideoWorkspace(window.__spAi);
+    if (window.__spAi?.project) {
+      normalizeVideoWorkspace(window.__spAi);
+      installPlaybackPerformanceGuard(window.__spAi);
+    }
 
     if (!didInitWorkspace && window.__spAi?.project) {
       const { videos } = findTimelineVideos(window.__spAi);
