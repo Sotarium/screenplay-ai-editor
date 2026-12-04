@@ -1393,14 +1393,6 @@
     const proj = api.project;
     if (!proj) return;
 
-    // Preserve the user's requested preview quality and frame mode. These
-    // preferences are also reasserted after interactive playback.
-    if (api.state) {
-      if (typeof api.w$ === 'function' && api.state.previewRes !== 1) api.w$(1);
-      api.state.everyFrame = true;
-      try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
-    }
-
     if (proj.wallpaper && proj.wallpaper.kind === 'preset' && !proj.wallpaper.color) {
       proj.wallpaper = { ...proj.wallpaper, url: null, color: '#000000' };
     }
