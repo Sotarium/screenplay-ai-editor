@@ -674,6 +674,15 @@
         cursor: pointer;
         user-select: none;
       }
+      #${AI_MENU_ID} .sp-cut-level {
+        background: #202024;
+        color: var(--ui-ink, #e4e4e7);
+        border: 1px solid rgba(255,255,255,0.16);
+        border-radius: 5px;
+        padding: 3px 6px;
+        font: inherit;
+        font-size: 10.5px;
+      }
       #${AI_MENU_ID} .sp-sw {
         appearance: none;
         -webkit-appearance: none;
@@ -1297,13 +1306,12 @@
     const proj = api.project;
     if (!proj) return;
 
-    // Preview is an interactive monitor, not the final renderer. Full
-    // resolution plus Every-frame mode makes several video windows compete
-    // for the compositor. Final Render still uses the project/source quality.
+    // Preserve the user's requested preview quality and frame mode. These
+    // preferences are also reasserted after interactive playback.
     if (api.state) {
-      if (typeof api.w$ === 'function' && api.state.previewRes === 1) api.w$(0.5);
-      api.state.everyFrame = false;
-      try { localStorage.setItem('stageos.everyFrame', '0'); } catch {}
+      if (typeof api.w$ === 'function' && api.state.previewRes !== 1) api.w$(1);
+      api.state.everyFrame = true;
+      try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
     }
 
     if (proj.wallpaper && proj.wallpaper.kind === 'preset' && !proj.wallpaper.color) {
@@ -1381,39 +1389,28 @@
     }
   }
 
-  // Interactive playback prioritizes continuous frames over decorative
-  // compositor work. This is temporary: paused preview and final Render keep
-  // the project's configured effects and quality.
+  // Keep playback aligned with the user's persistent Full / Every-frame
+  // preference rather than silently downgrading preview settings.
   function installPlaybackPerformanceGuard(api) {
     if (!api?.vS || api.vS.__spPlaybackGuard) return;
     const originalPlay = api.vS;
     const originalPause = api.Rn;
-    let saved = null;
     const guardedPlay = (...args) => {
-      if (!saved) {
-        saved = {
-          previewRes: api.state?.previewRes,
-          everyFrame: api.state?.everyFrame,
-          compositionEffects: api.state?.compositionEffects,
-        };
-      }
       try {
         if (api.state) {
-          api.state.everyFrame = false;
-          api.state.compositionEffects = false;
-          if (typeof api.w$ === 'function' && api.state.previewRes > 0.25) api.w$(0.25);
+          api.state.everyFrame = true;
+          if (typeof api.w$ === 'function' && api.state.previewRes !== 1) api.w$(1);
         }
-        localStorage.setItem('stageos.everyFrame', '0');
+        localStorage.setItem('stageos.everyFrame', '1');
       } catch {}
       return originalPlay(...args);
     };
     const guardedPause = (...args) => {
       const result = originalPause?.(...args);
-      if (saved && api.state) {
-        api.state.everyFrame = saved.everyFrame ?? false;
-        api.state.compositionEffects = saved.compositionEffects;
-        if (typeof api.w$ === 'function') api.w$(saved.previewRes || 0.5);
-        saved = null;
+      if (api.state) {
+        api.state.everyFrame = true;
+        if (typeof api.w$ === 'function' && api.state.previewRes !== 1) api.w$(1);
+        try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
       }
       return result;
     };
@@ -3796,6 +3793,12 @@
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="autocut" ${agentConfig.autocut ? 'checked' : ''}/>Auto Cut</label>
           </div>
+          <div class="sp-am-row" style="margin-top:7px">
+            <label class="sp-am-lbl" for="sp-cut-level">Cut level</label>
+            <select id="sp-cut-level" class="sp-cut-level" data-cut-level>
+              ${['relaxed', 'balanced', 'tight'].map((level) => `<option value="${level}" ${agentConfig.cutLevel === level ? 'selected' : ''}>${level[0].toUpperCase()}${level.slice(1)}</option>`).join('')}
+            </select>
+          </div>
         </div>
 
         <div class="sp-am-sec">
@@ -3842,6 +3845,12 @@
         selectedCaptionStyle = e.target.checked ? 'opus_bold' : 'none';
         try { localStorage.setItem('sp_caption_preset', selectedCaptionStyle); } catch {}
         render();
+      });
+      menu.querySelector('[data-cut-level]')?.addEventListener('change', (e) => {
+        if (['relaxed', 'balanced', 'tight'].includes(e.target.value)) {
+          agentConfig.cutLevel = e.target.value;
+          saveAgentConfig();
+        }
       });
       const applyWordColor = (col) => {
         agentConfig.captionWordColor = col;
