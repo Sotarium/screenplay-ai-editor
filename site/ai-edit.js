@@ -1594,34 +1594,68 @@
     }
   }
 
-  // Keep playback aligned with the user's persistent Full / Every-frame
-  // preference rather than silently downgrading preview settings.
-  function installPlaybackPerformanceGuard(api) {
-    if (!api?.vS || api.vS.__spPlaybackGuard) return;
-    const originalPlay = api.vS;
-    const originalPause = api.Rn;
-    const guardedPlay = (...args) => {
-      try {
-        if (api.state) {
-          api.state.everyFrame = true;
-          if (typeof api.w$ === 'function' && api.state.previewRes !== 1) api.w$(1);
+  // Offer lower preview resolution only after the player clock has remained
+  // below real-time for several seconds. Nothing is changed without a click.
+  function installPreviewLagPrompt(api) {
+    if (!api?.state || window.__spPreviewLagPrompt) return;
+    window.__spPreviewLagPrompt = true;
+    const update = () => {
+      const button = [...document.querySelectorAll('button')].find((el) =>
+        /^(?:Auto · )?(?:Full|1\/2|1\/4)$/.test(el.textContent.trim()),
+      );
+      let prompt = document.querySelector('[data-sp-preview-lag-prompt]');
+      if (!prompt) {
+        prompt = document.createElement('div');
+        prompt.dataset.spPreviewLagPrompt = '1';
+        prompt.style.cssText = 'position:fixed;z-index:10000;display:none;font:11px/1.2 system-ui,sans-serif;';
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.textContent = 'Too laggy?';
+        trigger.setAttribute('aria-label', 'Too laggy? Choose a lower preview resolution');
+        trigger.style.cssText = 'border:1px solid rgba(255,255,255,.24);border-radius:6px;background:#24242b;color:#fff;padding:4px 7px;box-shadow:0 3px 12px #0008;cursor:pointer;white-space:nowrap;';
+        const choices = document.createElement('div');
+        choices.style.cssText = 'position:absolute;top:calc(100% + 4px);right:0;display:none;padding:4px;background:#18181d;border:1px solid #ffffff30;border-radius:7px;box-shadow:0 5px 18px #000a;';
+        for (const [label, scale] of [['1/2', 0.5], ['1/4', 0.25]]) {
+          const option = document.createElement('button');
+          option.type = 'button';
+          option.textContent = label;
+          option.style.cssText = 'display:block;width:100%;border:0;border-radius:4px;background:transparent;color:#fff;padding:5px 10px;text-align:left;cursor:pointer;';
+          option.onmouseenter = () => { option.style.background = '#ffffff18'; };
+          option.onmouseleave = () => { option.style.background = 'transparent'; };
+          option.onclick = (event) => {
+            event.stopPropagation();
+            if (typeof api.w$ === 'function') api.w$(scale);
+            else {
+              api.state.previewMode = 'manual';
+              api.state.previewRes = scale;
+              try {
+                localStorage.setItem('stageos.previewRes', String(scale));
+                localStorage.setItem('stageos.previewManualRes', String(scale));
+                localStorage.setItem('stageos.previewMode', 'manual');
+              } catch {}
+            }
+            choices.style.display = 'none';
+          };
+          choices.append(option);
         }
-        localStorage.setItem('stageos.everyFrame', '1');
-      } catch {}
-      return originalPlay(...args);
-    };
-    const guardedPause = (...args) => {
-      const result = originalPause?.(...args);
-      if (api.state) {
-        api.state.everyFrame = true;
-        if (typeof api.w$ === 'function' && api.state.previewRes !== 1) api.w$(1);
-        try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
+        trigger.onclick = (event) => {
+          event.stopPropagation();
+          choices.style.display = choices.style.display === 'none' ? 'block' : 'none';
+        };
+        prompt.append(trigger, choices);
+        document.body.append(prompt);
       }
-      return result;
+      const show = !!button && !!api.state.playing && !!api.state.previewLag;
+      prompt.style.display = show ? 'block' : 'none';
+      if (show) {
+        const rect = button.getBoundingClientRect();
+        prompt.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+        prompt.style.top = `${Math.round(rect.top - 30)}px`;
+        prompt.style.transform = 'translateX(-50%)';
+      }
     };
-    guardedPlay.__spPlaybackGuard = true;
-    api.vS = guardedPlay;
-    if (originalPause) api.Rn = guardedPause;
+    update();
+    window.setInterval(update, 250);
   }
 
   async function decodeAudioTrack(assetUrl, clipOffset, clipDur, minSilenceSec = 0.75) {
@@ -4411,7 +4445,7 @@
     shortenButtonHints();
     if (window.__spAi?.project) {
       normalizeVideoWorkspace(window.__spAi);
-      installPlaybackPerformanceGuard(window.__spAi);
+      installPreviewLagPrompt(window.__spAi);
     }
 
     if (!didInitWorkspace && window.__spAi?.project) {
