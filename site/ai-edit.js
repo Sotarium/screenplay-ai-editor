@@ -3909,6 +3909,7 @@
   let didInitWorkspace = false;
 
   const SHORT_BUTTON_HINTS = [
+    [/take the tour/i, 'Tour'],
     [/composition effects/i, 'VFX'],
     [/camera view|camera position|camera bounds/i, 'Camera'],
     [/add window|media window|video window/i, 'Video'],
@@ -3988,7 +3989,7 @@
       btn.id = BTN_ID;
       btn.type = 'button';
       btn.className = 'k-btn primary sm';
-      btn.title = 'Configure & run AI Agents (Viewing, Auto Cut, Editing, Auto Config, Subtitles)';
+      btn.title = 'AI Edit';
       btn.innerHTML = `<span class="press-body"><span>AI Edit</span></span>`;
       btn.addEventListener('click', () => toggleAiMenu(btn));
       document.body.appendChild(btn);
