@@ -3942,13 +3942,17 @@
   ];
 
   function shortenButtonHints() {
-    for (const el of document.querySelectorAll('button[title], [role="button"][title]')) {
-      const raw = el.dataset.spFullHint || el.getAttribute('title') || '';
+    for (const el of document.querySelectorAll('button[title], [role="button"][title], button[aria-label], [role="button"][aria-label]')) {
+      if (el.id === BTN_ID) continue;
+      const raw = el.dataset.spFullHint || el.getAttribute('aria-label') || el.getAttribute('title') || '';
       if (!raw) continue;
       if (!el.dataset.spFullHint) el.dataset.spFullHint = raw;
       const match = SHORT_BUTTON_HINTS.find(([re]) => re.test(raw));
       const keyword = match ? match[1] : raw.split(/[·:—]/)[0].trim().split(/\s+/).slice(0, 2).join(' ');
-      if (keyword && keyword.length < raw.length) el.setAttribute('title', keyword);
+      if (keyword && keyword.length < raw.length) {
+        if (el.hasAttribute('aria-label')) el.setAttribute('aria-label', keyword);
+        if (el.hasAttribute('title')) el.setAttribute('title', keyword);
+      }
     }
   }
 
