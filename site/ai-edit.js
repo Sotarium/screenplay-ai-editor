@@ -145,6 +145,23 @@
       ],
       fallback: 'structured-plan-cue',
     },
+    // Local editorial resource database. Each resource is a decision module,
+    // not a fixed template: the planner retrieves modules from the footage
+    // signals, format, section, and prior usage before choosing an edit.
+    editorialResources: {
+      version: 1,
+      resources: [
+        { id: 'shorts-punch', tags: ['shorts', 'emphasis', 'speech'], formats: ['shorts'], styles: ['punch', 'panShift', 'cut'], signals: ['isEmpWord', 'strongPeak'], rules: ['Change framing before a high-value phrase feels flat.', 'Lead the move slightly before the word lands.'] },
+        { id: 'longform-exposition', tags: ['longform', 'calm', 'speech'], formats: ['longform'], styles: ['reframe', 'panShift', 'pullback'], signals: ['calm', 'phraseStart'], rules: ['Protect comprehension; use a new frame only at a real idea boundary.'] },
+        { id: 'proof-reveal', tags: ['object', 'proof', 'visual'], formats: ['shorts', 'longform'], styles: ['objectZoom', 'panShift'], signals: ['matchedObj', 'objectWorth'], rules: ['Prioritize the matched object and keep the move smooth enough to read it.'] },
+        { id: 'impact-sync', tags: ['impact', 'audio', 'cut'], formats: ['shorts', 'longform'], styles: ['cut', 'punch', 'escalate'], signals: ['isCut', 'strongPeak', 'motion'], rules: ['Reserve the sharpest transition for a genuine transient or visual cut.'] },
+        { id: 'breath-reset', tags: ['restraint', 'pacing', 'reset'], formats: ['shorts', 'longform'], styles: ['pullback', 'reframe'], signals: ['pause', 'calm'], rules: ['Release accumulated intensity before the next idea; never stack impacts.'] },
+        { id: 'section-contrast', tags: ['section', 'variety', 'structure'], formats: ['shorts', 'longform'], styles: ['panShift', 'reframe', 'escalate'], signals: ['sectionChange', 'newIdea'], rules: ['Use a different grammar from the previous section so longer videos do not loop one pattern.'] },
+        { id: 'subject-focus', tags: ['speaker', 'focus', 'longform'], formats: ['longform'], styles: ['reframe', 'objectZoom'], signals: ['speechBurst', 'lowMotion'], rules: ['Use restrained focus on a meaningful line, not as a constant decoration.'] },
+        { id: 'clean-hold', tags: ['clean', 'restraint', 'longform'], formats: ['longform'], styles: ['hold', 'reframe'], signals: ['lowScore', 'calm'], rules: ['A deliberate clean hold is valid; do not manufacture a cut without evidence.'] },
+      ],
+      usage: {},
+    },
     lastEditMetrics: null,
   };
   let aiBrain = { ...DEFAULT_BRAIN, effectWeights: { ...DEFAULT_BRAIN.effectWeights } };
@@ -163,6 +180,7 @@
         referenceStyle: { ...DEFAULT_BRAIN.referenceStyle, ...(sb.referenceStyle || {}), shorts: { ...DEFAULT_BRAIN.referenceStyle.shorts, ...(sb.referenceStyle?.shorts || {}) }, longform: { ...DEFAULT_BRAIN.referenceStyle.longform, ...(sb.referenceStyle?.longform || {}) } },
         assetCatalog: { ...DEFAULT_BRAIN.assetCatalog, ...(sb.assetCatalog || {}), sources: sb.assetCatalog?.sources || DEFAULT_BRAIN.assetCatalog.sources, items: Array.isArray(sb.assetCatalog?.items) ? sb.assetCatalog.items : [] },
         threeDPrompting: { ...DEFAULT_BRAIN.threeDPrompting, ...(sb.threeDPrompting || {}), templates: sb.threeDPrompting?.templates || DEFAULT_BRAIN.threeDPrompting.templates, fixedPipeline: sb.threeDPrompting?.fixedPipeline || DEFAULT_BRAIN.threeDPrompting.fixedPipeline, guardrails: sb.threeDPrompting?.guardrails || DEFAULT_BRAIN.threeDPrompting.guardrails },
+        editorialResources: { ...DEFAULT_BRAIN.editorialResources, ...(sb.editorialResources || {}), resources: Array.isArray(sb.editorialResources?.resources) && sb.editorialResources.resources.length ? sb.editorialResources.resources : DEFAULT_BRAIN.editorialResources.resources, usage: { ...(sb.editorialResources?.usage || {}) } },
       };
     }
   } catch {}
@@ -184,6 +202,54 @@
     const intent = assetIntentForText(text);
     const source = (aiBrain.assetCatalog?.sources || []).find((src) => src.access !== 'unavailable' && intent.groups.some((g) => (src.groups || []).includes(g)));
     return source ? { sourceId: source.id, sourceLabel: source.label, intent } : { sourceId: null, sourceLabel: 'No catalog match', intent };
+  }
+
+  function editorialHash(value = '') {
+    let h = 2166136261;
+    for (const ch of String(value)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    return h >>> 0;
+  }
+
+  function retrieveEditorialResources(context = {}) {
+    const db = aiBrain.editorialResources || DEFAULT_BRAIN.editorialResources;
+    const format = context.format || 'shorts';
+    const resources = Array.isArray(db.resources) ? db.resources : [];
+    const signalSet = new Set([
+      format,
+      context.matchedObj ? 'matchedObj' : '',
+      context.isCut ? 'isCut' : '',
+      context.isEmpWord ? 'isEmpWord' : '',
+      context.isPhraseStart ? 'phraseStart' : '',
+      context.strongPeak ? 'strongPeak' : '',
+      context.pause ? 'pause' : '',
+      context.sectionChange ? 'sectionChange' : '',
+      context.newIdea ? 'newIdea' : '',
+      context.lowMotion ? 'lowMotion' : '',
+      context.calm ? 'calm' : '',
+    ]);
+    return resources
+      .filter((r) => !Array.isArray(r.formats) || r.formats.includes(format))
+      .map((resource) => {
+        const tagScore = (resource.tags || []).reduce((n, tag) => n + (signalSet.has(tag) ? 0.8 : 0), 0);
+        const signalScore = (resource.signals || []).reduce((n, signal) => n + (signalSet.has(signal) ? 1.25 : 0), 0);
+        const usage = Number(db.usage?.[resource.id] || 0);
+        return { resource, score: tagScore + signalScore - Math.min(usage * 0.015, 0.35) };
+      })
+      .sort((a, b) => b.score - a.score || a.resource.id.localeCompare(b.resource.id))
+      .slice(0, 4)
+      .map((entry) => entry.resource);
+  }
+
+  function chooseEditorialGrammar(context = {}) {
+    const resources = retrieveEditorialResources(context);
+    if (!resources.length) return { style: 'reframe', resource: null };
+    const seed = editorialHash(`${context.seed || 0}|${context.time || 0}|${context.section || 0}|${context.lastStyle || ''}`);
+    const resource = resources[seed % resources.length];
+    const styles = Array.isArray(resource.styles) && resource.styles.length ? resource.styles : ['reframe'];
+    const style = styles[Math.floor(seed / 7) % styles.length];
+    const db = aiBrain.editorialResources;
+    if (db?.usage) db.usage[resource.id] = Number(db.usage[resource.id] || 0) + 1;
+    return { style, resource };
   }
 
   const BUILTIN_SFX = {
@@ -2873,7 +2939,7 @@
         let lastStyle = 'hook';
         let snapCount = 0;
         let sideSign = 1;
-        const editSeed = Math.abs(Math.round((dur * 11) + (phrases.length * 17) + (observations.length * 7))) % 4;
+        const editSeed = Math.abs(Math.round((dur * 11) + (phrases.length * 17) + (observations.length * 7))) % 97;
         const sectionSpan = isLongForm ? 75 : Math.max(12, Math.min(28, dur / 3));
 
         for (const item of picked) {
@@ -2887,7 +2953,32 @@
           let aimX = obs.subjX;
           let aimY = obs.subjY;
           let reasonTag = 'Emphasis accent';
-          const sectionMode = (editSeed + Math.floor(obs.relT / sectionSpan)) % 4;
+          const section = Math.floor(obs.relT / sectionSpan);
+          const sectionMode = (editSeed + section) % 7;
+          const grammar = chooseEditorialGrammar({
+            format: activeFormat,
+            seed: editSeed,
+            section,
+            time: obs.relT,
+            lastStyle,
+            matchedObj: Boolean(obs.matchedObj),
+            isCut: Boolean(obs.isCut),
+            isEmpWord: item.isEmpWord,
+            isPhraseStart: item.isPhraseStart,
+            strongPeak: Boolean(obs.aWin.isStrongPeak),
+            pause: Boolean(obs.aWin.isPause),
+            sectionChange: section > 0 && Math.abs(obs.relT - section * sectionSpan) < 1.2,
+            newIdea: item.isPhraseStart,
+            lowMotion: obs.motion < 0.055,
+            calm: Boolean(item.isCalmReframe),
+          });
+          const preferredStyle = grammar.style;
+          const resourceTag = grammar.resource?.id ? ` · KB:${grammar.resource.id}` : '';
+
+          // A clean hold is a deliberate knowledge-base decision, not a
+          // missing edit. It prevents long-form footage from receiving a
+          // repeated zoom whenever the evidence is weak.
+          if (preferredStyle === 'hold' && !obs.matchedObj && !obs.isCut && item.score < 1.05) continue;
 
           if (obs.matchedObj) {
             nextZoom = round2(clamp(wideZoom + (0.48 + obs.matchedObj.worth * 0.22) * zScale, 1.46, 1.84));
@@ -2895,7 +2986,7 @@
             aimY = obs.matchedObj.y;
             style = 'objectZoom';
             transDur = snap(0.24);
-            reasonTag = `PROOF_OBJECT · Spotlight "${obs.matchedObj.label}"`;
+            reasonTag = `PROOF_OBJECT · Spotlight "${obs.matchedObj.label}"${resourceTag}`;
           } else if (item.isCalmReframe) {
             if (curZoom > wideZoom + 0.16) {
               nextZoom = wideZoom;
@@ -2920,7 +3011,7 @@
             isSnap = true;
             transDur = snap(0.08);
             style = 'cut';
-            reasonTag = 'VISUAL_CUT · Snap framing sync';
+            reasonTag = `VISUAL_CUT · Snap framing sync${resourceTag}`;
           } else if ((obs.aWin.isPause || lastStyle === 'escalate') && curZoom > wideZoom + 0.18) {
             nextZoom = wideZoom;
             style = 'pullback';
@@ -2928,15 +3019,30 @@
             reasonTag = 'BREATH_RESET · Wide relief on sentence pause';
           } else if (curZoom <= wideZoom + 0.22) {
             nextZoom = round2(clamp(wideZoom + (0.26 + obs.aWin.energy * 0.18) * zScale, 1.24, 1.50));
-            const preferPan = sectionMode !== 1 && (item.isEmpWord || aiBrain.effectWeights.panShift > aiBrain.effectWeights.jumpCut) && lastStyle !== 'panShift';
-            if (preferPan) {
+            const preferPan = preferredStyle === 'panShift' || (preferredStyle !== 'reframe' && preferredStyle !== 'punch' && sectionMode !== 1 && (item.isEmpWord || aiBrain.effectWeights.panShift > aiBrain.effectWeights.jumpCut) && lastStyle !== 'panShift');
+            if (preferredStyle === 'pullback' && curZoom > wideZoom + 0.16) {
+              nextZoom = wideZoom;
+              style = 'pullback';
+              transDur = snap(1.7);
+              reasonTag = `BREATH_RESET · Knowledge-base release${resourceTag}`;
+            } else if (preferredStyle === 'escalate' && curZoom < 1.56 && item.score >= 0.82) {
+              nextZoom = round2(clamp(curZoom + 0.18 * zScale, 1.40, 1.68));
+              style = 'escalate';
+              transDur = snap(0.22);
+              reasonTag = `EMPHASIS_ESCALATE · Section build${resourceTag}`;
+            } else if (preferredStyle === 'cut' && obs.aWin.isStrongPeak) {
+              isSnap = true;
+              transDur = snap(0.08);
+              style = 'cut';
+              reasonTag = `IMPACT_SYNC · Evidence-backed snap${resourceTag}`;
+            } else if (preferPan) {
               aimX = clamp(obs.subjX + sideSign * 0.06, 0.28, 0.72);
               sideSign *= -1;
               style = 'panShift';
-              reasonTag = `KEY_REVEAL · Rule-of-thirds pan (lead -${Math.round(leadAnticipate * 1000)}ms)`;
+              reasonTag = `KEY_REVEAL · Rule-of-thirds pan (lead -${Math.round(leadAnticipate * 1000)}ms)${resourceTag}`;
             } else {
-              style = sectionMode === 2 ? 'reframe' : 'punch';
-              reasonTag = `KEY_REVEAL · Vocal onset punch (lead -${Math.round(leadAnticipate * 1000)}ms)`;
+              style = preferredStyle === 'reframe' || sectionMode === 2 ? 'reframe' : 'punch';
+              reasonTag = `${style === 'reframe' ? 'EXPOSITION_REFRAME' : 'KEY_REVEAL'} · Knowledge-backed grammar${resourceTag}`;
             }
             if (obs.aWin.isStrongPeak && lastStyle !== 'cut' && snapCount < Math.max(2, Math.floor(dur / 22))) {
               isSnap = true;
@@ -3136,6 +3242,7 @@
         }
 
         ops.sort((a, b) => a.t - b.t);
+        saveAiBrain();
 
         const filteredOps = ops.filter((op) => {
           if (activeEditIntensity === 'clean' && (op.kind === 'shake' || op.kind === 'adjustPop')) return false;
@@ -3801,9 +3908,54 @@
 
   let didInitWorkspace = false;
 
+  const SHORT_BUTTON_HINTS = [
+    [/composition effects/i, 'VFX'],
+    [/camera view|camera position|camera bounds/i, 'Camera'],
+    [/add window|media window|video window/i, 'Video'],
+    [/add cursor|cursor action|pointer/i, 'Cursor'],
+    [/fullscreen/i, 'Fullscreen'],
+    [/select|move windows/i, 'Select'],
+    [/pan view/i, 'Pan'],
+    [/zoom view|zoom in|zoom out/i, 'Zoom'],
+    [/reset|fit view/i, 'Fit'],
+    [/isolate/i, 'Isolate'],
+    [/loop/i, 'Loop'],
+    [/mute/i, 'Mute'],
+    [/snapshot/i, 'Snapshot'],
+    [/project settings/i, 'Settings'],
+    [/editor theme/i, 'Theme'],
+    [/desktop size|canvas/i, 'Canvas'],
+    [/collapse.*media|media pool/i, 'Media'],
+    [/new bin|bin/i, 'Bin'],
+    [/nothing copied|paste/i, 'Paste'],
+    [/relink/i, 'Relink'],
+    [/remove from the pool|remove/i, 'Remove'],
+    [/record.*voice|voice.?over/i, 'Voice'],
+    [/speak a line|speak/i, 'Speak'],
+    [/subtitle|caption/i, 'Subtitle'],
+    [/taskbar/i, 'Taskbar'],
+    [/wallpaper|colour|color/i, 'Background'],
+    [/upload/i, 'Upload'],
+    [/render/i, 'Render'],
+    [/undo/i, 'Undo'],
+    [/redo/i, 'Redo'],
+  ];
+
+  function shortenButtonHints() {
+    for (const el of document.querySelectorAll('button[title], [role="button"][title]')) {
+      const raw = el.dataset.spFullHint || el.getAttribute('title') || '';
+      if (!raw) continue;
+      if (!el.dataset.spFullHint) el.dataset.spFullHint = raw;
+      const match = SHORT_BUTTON_HINTS.find(([re]) => re.test(raw));
+      const keyword = match ? match[1] : raw.split(/[·:—]/)[0].trim().split(/\s+/).slice(0, 2).join(' ');
+      if (keyword && keyword.length < raw.length) el.setAttribute('title', keyword);
+    }
+  }
+
   function ensureUI() {
     injectStyles();
     hideLogoFallback();
+    shortenButtonHints();
     if (window.__spAi?.project) {
       normalizeVideoWorkspace(window.__spAi);
       installPlaybackPerformanceGuard(window.__spAi);
