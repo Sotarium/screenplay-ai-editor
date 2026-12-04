@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "provenance": [
+    "reference-editing-playbook.md",
+    "tutorial-brain-notes.md",
+    "asset-catalog.md",
+    "video_9mO_2Jnq7ZE_analysis_20261203_160702.md",
+    "video_MheQ2Ww7EMQ_analysis_20261203_155116.md",
+    "video_vPSpDpBTQAk_analysis_20261203_155643.md"
+  ],
+  "disclaimer": "These are editorial heuristics from supplied reference notes, not verified universal facts. The app should report when a behavior is a proxy or cannot be measured from available inputs.",
+  "rules": [
+    {
+      "id": "whoosh-lead",
+      "label": "Whoosh lead-in",
+      "status": "change",
+      "ruleOfThumb": "Start a whoosh a few frames before a cut so its peak lands on the cut.",
+      "reason": "The current planner can snap a cue to a detected visual/audio event but does not inspect the selected sound's waveform envelope, so it cannot prove where that sound's peak lands.",
+      "runtimePolicy": "Keep the cue event-aligned; do not claim measured peak alignment."
+    },
+    {
+      "id": "impact-frame",
+      "label": "Impact and riser alignment",
+      "status": "change",
+      "ruleOfThumb": "Impact lands on the exact visual-hit frame; riser ends on that frame.",
+      "reason": "Transient detection is a coarse audio-window signal, not frame-accurate sound-source separation or a verified visual-hit annotation.",
+      "runtimePolicy": "Snap proposed event times to project frames and label them as approximate cues."
+    },
+    {
+      "id": "ui-pop",
+      "label": "UI pop/click alignment",
+      "status": "change",
+      "ruleOfThumb": "Pop/click lands on the frame a UI or text element appears.",
+      "reason": "The current editor does not expose semantic appearance events for arbitrary on-screen UI; object matching is only a heuristic.",
+      "runtimePolicy": "Use only when a matching planned visual cue exists; otherwise omit."
+    },
+    {
+      "id": "sfx-under-speech",
+      "label": "Sparse SFX under dialogue",
+      "status": "keep",
+      "ruleOfThumb": "Keep SFX under dialogue, never over key words; do not accent every cut; avoid repeating the same file twice in a row.",
+      "reason": "Sparse selection and adjacent-file avoidance are implemented; speech ducking uses local energy bins. Word overlap can be checked only when timestamped transcript data exists.",
+      "runtimePolicy": "Retain sparse cues and ducking; review/remove cues that overlap timestamped words; report when transcript timing is unavailable."
+    },
+    {
+      "id": "jump-cut-cover",
+      "label": "Jump-cut cover",
+      "status": "change",
+      "ruleOfThumb": "Alternate punch-ins to hide jump cuts made for removed fillers.",
+      "reason": "A timing cut is measurable, but the current analyzer cannot confirm that a punch-in actually masks the visual discontinuity; alternating zoom alone can add distracting motion.",
+      "runtimePolicy": "Treat punch-in coverage as a candidate treatment, not a guarantee; use only when a cut and framing signal support it."
+    },
+    {
+      "id": "emphasis-zoom",
+      "label": "Emphasis zoom and return",
+      "status": "change",
+      "ruleOfThumb": "Zoom on emphasized words, hold briefly, then return.",
+      "reason": "Timestamped words and camera blocks are available, but emphasis classification is a lexical heuristic and the selected hold is not validated against a human reference edit.",
+      "runtimePolicy": "Use restrained transcript-linked moves and preserve a clean return; log the matched word and timing."
+    },
+    {
+      "id": "caption-face-safe",
+      "label": "Caption face clearance",
+      "status": "change",
+      "ruleOfThumb": "Keep captions out of the face area.",
+      "reason": "The current planner has no reliable face/occlusion detector; fixed bottom placement is not proof that captions avoid a face.",
+      "runtimePolicy": "Keep title-safe margins and report face clearance as unverified unless a face-region measurement is available."
+    },
+    {
+      "id": "dialogue-loudness",
+      "label": "Dialogue loudness consistency",
+      "status": "change",
+      "ruleOfThumb": "Keep dialogue loudness consistent and verify the platform target.",
+      "reason": "The editor does not currently measure integrated loudness against a platform-specific LUFS target or verify the encoded export.",
+      "runtimePolicy": "Do not claim platform compliance; retain ducking only and state that loudness-target verification is unavailable."
+    }
+  ]
+}

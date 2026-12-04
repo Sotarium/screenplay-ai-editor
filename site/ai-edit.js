@@ -24,6 +24,8 @@
   const JUDGE_GUI_ID = 'sp-judge-feedback-gui';
   const STYLE_ID = 'sp-ai-edit-style';
   const CAMERA_KINDS = new Set(['camTransform', 'camFocus', 'camNoise', 'camLens', 'motionBlur', 'camZoom', 'camMove']);
+  const EDITING_RULES_URL = './assets/editing-rules.json';
+  let editingRulesPromise = null;
 
   const SPARKLE_SVG = '';
   const PLAY_TRI_SVG = '';
@@ -35,6 +37,7 @@
     autocut: true,
     minSilence: 0.75,
     cutLevel: 'balanced', // relaxed | balanced | tight (transcript-based cutting)
+    qualityMode: 'balanced', // fast | balanced | thorough
     musicBed: false,
     editing: true,
     autoconfig: true,
@@ -59,9 +62,132 @@
       agentConfig.judgeGui = false;
     }
   } catch {}
+  if (!['fast', 'balanced', 'thorough'].includes(agentConfig.qualityMode)) agentConfig.qualityMode = 'balanced';
   const saveAgentConfig = () => {
     try { localStorage.setItem('sp_ai_config', JSON.stringify(agentConfig)); } catch {}
   };
+  function loadEditingRules() {
+    if (!editingRulesPromise) {
+      editingRulesPromise = fetch(EDITING_RULES_URL, { cache: 'no-cache' })
+        .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+        .catch((err) => { console.warn('[ai-edit] runtime editing rules unavailable', err); return null; });
+    }
+    return editingRulesPromise;
+  }
+  const getEditingRule = (id, rules) => rules?.rules?.find((rule) => rule.id === id) || null;
+
+  async function profileReferenceVideo(file) {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.preload = 'metadata';
+    video.src = url;
+    try {
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = resolve;
+        video.onerror = () => reject(new Error('Could not read reference video metadata'));
+      });
+      const duration = Number(video.duration);
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Reference video has no readable duration');
+      const canvas = document.createElement('canvas');
+      canvas.width = 48;
+      canvas.height = 27;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const step = Math.max(0.4, duration / 360);
+      const cuts = [];
+      let previous = null;
+      let sampleIndex = 0;
+      for (let t = 0; t < duration; t += step, sampleIndex++) {
+        if (sampleIndex && sampleIndex % 20 === 0) await yieldToBrowser();
+        if (Math.abs(video.currentTime - t) > 0.001) {
+          video.currentTime = t;
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Timed out sampling reference video')), 4000);
+            video.onseeked = () => { clearTimeout(timer); resolve(); };
+          });
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const gray = new Uint8Array(canvas.width * canvas.height);
+        for (let i = 0, p = 0; i < rgba.length; i += 4, p++) gray[p] = (rgba[i] * 0.299 + rgba[i + 1] * 0.587 + rgba[i + 2] * 0.114) | 0;
+        if (previous) {
+          let delta = 0;
+          for (let i = 0; i < gray.length; i++) delta += Math.abs(gray[i] - previous[i]);
+          const change = delta / gray.length;
+          if (change >= 42 && (!cuts.length || t - cuts[cuts.length - 1] >= 0.8)) cuts.push(t);
+        }
+        previous = gray;
+      }
+      const shots = [];
+      let shotStart = 0;
+      for (const cut of cuts) { shots.push(cut - shotStart); shotStart = cut; }
+      shots.push(duration - shotStart);
+      let transientCount = null;
+      let audioNote = 'Audio transient estimate unavailable';
+      let audioContext = null;
+      try {
+        if (duration > 600) throw new Error('audio estimate skipped for references longer than 10 minutes');
+        const bytes = await file.arrayBuffer();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          audioContext = new AudioCtx();
+          const decoded = await audioContext.decodeAudioData(bytes.slice(0));
+          const samplesPerBin = Math.max(1, Math.floor(decoded.sampleRate * 0.2));
+          const rms = [];
+          for (let at = 0; at < decoded.length; at += samplesPerBin) {
+            let sum = 0;
+            let sampleCount = 0;
+            const end = Math.min(decoded.length, at + samplesPerBin);
+            for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+              const data = decoded.getChannelData(ch);
+              for (let i = at; i < end; i += 16) { sum += data[i] * data[i]; sampleCount++; }
+            }
+            rms.push(Math.sqrt(sum / Math.max(1, sampleCount)));
+          }
+          const mean = rms.reduce((a, b) => a + b, 0) / Math.max(1, rms.length);
+          transientCount = rms.filter((v, i) => v > Math.max(0.08, mean * 2.2) && (!i || rms[i - 1] <= Math.max(0.08, mean * 2.2))).length;
+          audioNote = '0.2s RMS transient proxy; speech/music can trigger it';
+        }
+      } catch (err) { audioNote = `Audio estimate unavailable (${err?.message || 'decode failed'})`; }
+      finally { try { await audioContext?.close(); } catch {} }
+      const result = {
+        name: file.name,
+        durationSec: round2(duration),
+        cutCountEstimate: cuts.length,
+        cutCadencePerMin: round2(cuts.length / (duration / 60)),
+        averageShotSec: round2(shots.reduce((a, b) => a + b, 0) / Math.max(1, shots.length)),
+        audioTransientCountEstimate: transientCount,
+        audioTransientsPerMin: transientCount == null ? null : round2(transientCount / (duration / 60)),
+        audioNote,
+        zoomFrequencyPerMin: null,
+        captionStyle: 'Not detected (no reliable OCR/style classifier)',
+        caveat: 'Cut points are frame-difference candidates, not verified editorial cuts. Audio peaks are not classified SFX. Zoom frequency and caption style require visual analysis not available here.'
+      };
+      aiBrain.referenceVideoProfile = result;
+      aiBrain.targetCutsPerMin = clamp(result.cutCadencePerMin || aiBrain.targetCutsPerMin, 1, 30);
+      saveAiBrain();
+      return result;
+    } finally {
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function updateRunProgress(stage, detail = '', progress = null) {
+    let panel = document.getElementById('sp-ai-run-progress');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'sp-ai-run-progress';
+      panel.setAttribute('role', 'status');
+      panel.setAttribute('aria-live', 'polite');
+      panel.style.cssText = 'position:fixed;z-index:99999;top:14px;left:50%;transform:translateX(-50%);width:min(420px,calc(100vw - 28px));padding:10px 12px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(18,18,22,.96);color:#f4f4f5;font:12px/1.4 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.35);pointer-events:none';
+      document.body.appendChild(panel);
+    }
+    const pct = Number.isFinite(progress) ? `<div style="height:3px;margin-top:7px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden"><div style="height:100%;width:${clamp(progress, 0, 100)}%;background:#60a5fa;transition:width .15s"></div></div>` : '';
+    panel.innerHTML = `<strong>${String(stage).replace(/[&<>"']/g, '')}</strong>${detail ? `<span style="opacity:.78"> · ${String(detail).replace(/[&<>"']/g, '')}</span>` : ''}${pct}`;
+  }
+  function clearRunProgress() { document.getElementById('sp-ai-run-progress')?.remove(); }
   // Circles are always part of the editorial brain; there is no user toggle for them.
   agentConfig.redCircles = true;
 
@@ -2432,10 +2558,19 @@
     activeRunCancelled = false;
     const origHtml = btn.innerHTML;
     btn.innerHTML = `<span class="press-body">${SPARKLE_SVG}<span>Stop AI</span></span>`;
+    updateRunProgress('Analyzing', 'Preparing media…', 0);
     await spAudioReady;
     // Give the browser a paint/input turn before any project cleanup or media
     // setup begins, so clicking AI Edit never creates one long startup task.
     await yieldToBrowser();
+    const editingRules = await loadEditingRules();
+    if (!editingRules) api.Et('Editing rules file unavailable; heuristics will be labeled as unverified', 'circle-alert');
+    if (activeRunCancelled) {
+      btn.innerHTML = origHtml;
+      activeRunRunning = false;
+      clearRunProgress();
+      return;
+    }
 
     const primaryVideo = videos.slice().sort((a, b) => a.start - b.start)[0];
     const winId = primaryVideo.win?.id || null;
@@ -2519,7 +2654,11 @@
         const activeFormat = origDur >= 90 ? 'longform' : 'shorts';
         const isLongForm = activeFormat === 'longform';
         const activeEditIntensity = isLongForm ? 'clean' : (origDur <= 45 ? 'hyper' : 'balanced');
-        const viewSpeed = clamp(origDur >= 600 ? 5 : origDur >= 240 ? 4 : origDur >= 90 ? 2.5 : 1.5, 1, 6);
+        const qualityMode = ['fast', 'balanced', 'thorough'].includes(agentConfig.qualityMode) ? agentConfig.qualityMode : 'balanced';
+        const baseViewSpeed = clamp(origDur >= 600 ? 5 : origDur >= 240 ? 4 : origDur >= 90 ? 2.5 : 1.5, 1, 6);
+        const viewSpeed = qualityMode === 'thorough' ? 1.35 : qualityMode === 'fast' ? clamp(baseViewSpeed * 1.35, 2, 6) : baseViewSpeed;
+        const sampleStep = qualityMode === 'thorough' ? 0.42 : qualityMode === 'fast' ? 1.45 : null;
+        updateRunProgress('Analyzing', `${qualityMode[0].toUpperCase()}${qualityMode.slice(1)} · ${viewSpeed.toFixed(2)}×`, 2);
         cursors.setMoveSpeed(1);
         const debrief = { setStatus() {}, pushObservation() {}, attachSilences() {}, attachTranscript() {}, setPlan() {}, markApplied() {}, setSummary() {}, refresh() {} };
 
@@ -2530,6 +2669,7 @@
 
         const [audioInfo, vidEl] = await Promise.all([audioPromise, vidPromise]);
         analyzerVideo = vidEl;
+        if (activeRunCancelled) return;
         await yieldToBrowser();
         if (audioInfo?.silentSpans?.length) debrief.attachSilences(audioInfo.silentSpans);
         if (assetUrl && audioInfo?.hasAudio !== false && typeof api.ZOe === 'function') {
@@ -2614,7 +2754,7 @@
 
           let prevRelT = -1;
           let lastSampleRelT = -1;
-          const minSampleStep = clamp(0.78 * Math.max(1, viewSpeed * 0.18), 0.78, 1.15);
+          const minSampleStep = sampleStep || clamp(0.78 * Math.max(1, viewSpeed * 0.18), 0.78, 1.15);
           const safetyDeadline = performance.now() + ((origDur / viewSpeed) * 1000) + 4500;
           const analysisStartedMs = performance.now();
           let lastTimelineScrollMs = 0;
@@ -2712,6 +2852,7 @@
               const nowMs2 = performance.now();
               if (nowMs2 - lastRenderMs > 380) {
                 debrief.setStatus(`Viewing ${viewSpeed}× (${fmtTime(curRelT)})`);
+                updateRunProgress('Analyzing', `${fmtTime(curRelT)} / ${fmtTime(origDur)} · ${rawObservations.length} samples`, 3 + (curRelT / origDur) * 32);
                 lastRenderMs = nowMs2;
               }
               stepIdx++;
@@ -2724,9 +2865,10 @@
           restoreUserPlayback();
         } else {
           // Fast silent background scan across entire video duration when Viewing animation is off
-          const scanStep = clamp(origDur / 80, 0.25, 1.5);
+          const scanStep = sampleStep || clamp(origDur / 80, 0.25, 1.5);
           for (let relT = 0; relT < origDur; relT += scanStep) {
             if (activeRunCancelled) break;
+            updateRunProgress('Analyzing', `${fmtTime(relT)} / ${fmtTime(origDur)} · ${rawObservations.length} samples`, 3 + (relT / origDur) * 32);
             const frame = await sampleSpatialFrame(analyzerVideo, primaryVideo.clipOffset + relT, canvas, ctx, prevPixels, stageCanvas);
             prevPixels = frame.pixels;
             smoothX = smoothX * 0.52 + frame.subjX * 0.48;
@@ -2774,8 +2916,17 @@
         }
 
         // Wait cleanly for Whisper STT words so all phrases, Opus captions & contextual edits use REAL speech!
+        updateRunProgress('Analyzing', 'Transcribing speech…', 38);
         debrief.setStatus('Transcribing Speech…');
-        const sttResult = await Promise.race([sttPromise, sleep(Math.min(180000, Math.max(45000, origDur * 500))).then(() => null)]);
+        let cancelSttPoll = 0;
+        const cancelStt = new Promise((resolve) => {
+          cancelSttPoll = setInterval(() => {
+            if (activeRunCancelled) { clearInterval(cancelSttPoll); resolve(null); }
+          }, 100);
+        });
+        const sttResult = await Promise.race([sttPromise, sleep(Math.min(180000, Math.max(45000, origDur * 500))).then(() => null), cancelStt]);
+        clearInterval(cancelSttPoll);
+        if (activeRunCancelled) { api.jr(vStart); return; }
         await yieldToBrowser();
         let wordChunks = [];
         const rawWords = Array.isArray(sttResult)
@@ -2808,6 +2959,7 @@
         // =========================================================================
         // 2. AUTO CUT AGENT — cuts 0-talking silent moments on the video track
         // =========================================================================
+        updateRunProgress('Planning cuts', 'Building transcript and cut plan…', 43);
         const editorialProfile = isLongForm
           ? { targetCutsPerMin: 2.8, minBeatSec: 12.0, maxCalmHoldSec: 38.0, captionMaxWords: 7 }
           : { targetCutsPerMin: 6.5, minBeatSec: 6.5, maxCalmHoldSec: 18.0, captionMaxWords: 3 };
@@ -2832,6 +2984,7 @@
         }
         let timeMap = (t) => t;
         if (silentSpans.length > 0) {
+          updateRunProgress('Applying', `Removing ${silentSpans.length} transcript/audio-timed spans`, 45);
           const ac0 = getTimelinePoint(winId, vStart, origDur, vStart + silentSpans[0].start, 'video');
           cursors.autocut.snapTo(ac0.x, ac0.y);
           cursors.autocut.show();
@@ -2991,7 +3144,7 @@
 
         // Select ONLY authentic editorial transition beats steered by learned aiBrain grammar (~4-8 moves/min)
         const learnedProfile = aiBrain.profiles?.[activeFormat] || editorialProfile;
-        const brainCadence = clamp(Number(learnedProfile.minBeatSec) || aiBrain.minBeatSec || 6.5, isLongForm ? 9.0 : 4.5, isLongForm ? 20.0 : 12.5);
+        const brainCadence = clamp(Number(aiBrain.referenceVideoProfile?.averageShotSec || learnedProfile.minBeatSec) || aiBrain.minBeatSec || 6.5, isLongForm ? 9.0 : 4.5, isLongForm ? 20.0 : 12.5);
         const retentionBeat = !isLongForm && aiBrain.referenceStyle?.enabled && activeEditIntensity === 'hyper' ? Math.min(brainCadence, aiBrain.referenceStyle.shorts.maxStaticBeatSec || 3.2) : brainCadence;
         const minCadence = activeEditIntensity === 'hyper' ? Math.max(3.0, retentionBeat * 0.92) : activeEditIntensity === 'clean' ? brainCadence * 1.5 : brainCadence;
         const maxHoldBase = Number(learnedProfile.maxCalmHoldSec) || aiBrain.maxCalmHoldSec || 18.0;
@@ -3357,10 +3510,11 @@
 
         // Pro Tool G: sound effects are earned, not sprayed. Only use a real
         // transient/object/cut moment, space them out, and keep long-form sparse.
+        const sfxRule = getEditingRule('sfx-under-speech', editingRules);
         const sfxHits = [];
         const sfxGap = isLongForm ? 14.0 : 6.0;
         const maxSfx = isLongForm ? Math.min(6, Math.max(1, Math.floor(dur / 24))) : Math.min(10, Math.max(2, Math.floor(dur / 8)));
-        const sfxCandidates = audioInfo?.hasAudio ? scoredObs
+        const sfxCandidates = audioInfo?.hasAudio && sfxRule?.status !== 'drop' ? scoredObs
           .filter((s) => s.obs.relT >= 0.45 && s.obs.relT <= dur - 0.25)
           .map((s) => ({ ...s, worth: (s.obs.matchedObj ? 0.52 : 0) + (s.obs.isCut ? 0.38 : 0) + (s.obs.aWin.isStrongPeak ? 0.34 : s.obs.aWin.isPeak ? 0.16 : 0) + clamp(s.obs.motion * 2.2, 0, 0.18) + (s.isEmpWord ? 0.12 : 0) }))
           .filter((s) => s.worth >= 0.42)
@@ -3370,7 +3524,8 @@
           const kind = hit.obs.isCut || hit.obs.aWin.isStrongPeak ? 'whoosh' : hit.obs.matchedObj ? 'click' : 'pop';
           sfxHits.push(hit.obs.relT);
           const st = snap(vStart + hit.obs.relT);
-          ops.push({ kind: 'sfx', t: st, focusT: st, sfxKind: kind, volume: round2(clamp(0.18 + hit.worth * 0.22, 0.18, 0.38)), label: `${kind} SFX`, worth: hit.worth });
+          const wordCue = mappedWords.find((w) => Math.abs(w.start - hit.obs.relT) < 0.35)?.text || '';
+          ops.push({ kind: 'sfx', t: st, focusT: st, sfxKind: kind, volume: round2(clamp(0.18 + hit.worth * 0.22, 0.18, 0.38)), label: `${kind} SFX`, worth: hit.worth, ruleId: 'sfx-under-speech', spokenCue: wordCue, reason: `Sparse ${kind} cue from ${hit.obs.isCut ? 'visual cut' : hit.obs.matchedObj ? `matched object ${hit.obs.matchedObj.label}` : 'audio transient'}; speech ducking applies${wordCue ? ` near “${wordCue}”` : ''}.` });
         }
 
         // Pro Tool H: add an image visualization only when the spoken object
@@ -3399,8 +3554,54 @@
 
         const filteredOps = ops.filter((op) => {
           if (activeEditIntensity === 'clean' && (op.kind === 'shake' || op.kind === 'adjustPop')) return false;
+          if (op.kind === 'cam' && ['punch', 'escalate'].includes(op.ed?.style) && getEditingRule('emphasis-zoom', editingRules)?.status === 'drop') return false;
           return true;
         });
+
+        // Real rules-based critique: it only fixes conflicts measurable from the
+        // transcript/plan. It does not pretend to verify face overlap or sound
+        // waveform peak alignment when those signals are unavailable.
+        const reviewNotes = [];
+        const reviewPassLimit = qualityMode === 'thorough' ? 3 : 1;
+        const speechRuleEnabled = ['keep', 'change'].includes(getEditingRule('sfx-under-speech', editingRules)?.status);
+        const profileTargetCpm = Number(aiBrain.referenceVideoProfile?.cutCadencePerMin || learnedProfile?.targetCutsPerMin || aiBrain.targetCutsPerMin || 6.5);
+        for (let pass = 1; pass <= reviewPassLimit; pass++) {
+          updateRunProgress('Checking', `Pass ${pass} of ${reviewPassLimit}: reviewing SFX and pacing`, 50 + (pass / reviewPassLimit) * 8);
+          await yieldToBrowser();
+          if (activeRunCancelled) break;
+          let changed = false;
+          if (speechRuleEnabled && mappedWords.length) {
+            for (let i = filteredOps.length - 1; i >= 0; i--) {
+              const op = filteredOps[i];
+              if (op.kind !== 'sfx') continue;
+              const relT = op.t - vStart;
+              const emphasizedWord = mappedWords.find((word) => relT >= word.start - 0.02 && relT <= word.end + 0.02 && (emphasisRe.test(word.text) || /\d/.test(word.text)));
+              if (emphasizedWord) {
+                reviewNotes.push(`Removed ${op.sfxKind} SFX at ${fmtTime(relT)}: overlaps emphasized word “${emphasizedWord.text}” (${op.ruleId || 'sfx-under-speech'}).`);
+                filteredOps.splice(i, 1);
+                changed = true;
+              }
+            }
+          }
+          const camOps = filteredOps.filter((op) => op.kind === 'cam');
+          const maxCameraBeats = Math.max(1, Math.ceil((profileTargetCpm * dur / 60) * 1.5));
+          if (camOps.length > maxCameraBeats) {
+            const weakest = camOps.slice().sort((a, b) => (a.ed?.energy || 0) - (b.ed?.energy || 0))[0];
+            const removedAt = weakest.t;
+            const removeSet = new Set([weakest]);
+            for (const op of filteredOps) if (op.kind === 'motionBlur' && Math.abs(op.t - removedAt) < 1 / fps) removeSet.add(op);
+            for (let i = filteredOps.length - 1; i >= 0; i--) if (removeSet.has(filteredOps[i])) filteredOps.splice(i, 1);
+            reviewNotes.push(`Removed a low-evidence camera beat at ${fmtTime(removedAt - vStart)} to bring planned pacing toward ${profileTargetCpm.toFixed(1)} cuts/min.`);
+            changed = true;
+          }
+          if (!changed) break;
+        }
+        if (!mappedWords.length && filteredOps.some((op) => op.kind === 'sfx')) reviewNotes.push('SFX-over-word review unavailable: no timestamped transcript was returned.');
+        reviewNotes.push('Jump-cut masking and caption/face clearance remain unverified because no reliable discontinuity/face-region signal is available.');
+        if (activeRunCancelled) {
+          api.jr(vStart);
+          return;
+        }
 
         const describeOp = (op) => {
           if (op.kind === 'cam') return { label: `Zoom ${op.ed.zoom}× (${op.ed.style})`, reason: op.ed.reasonTag || 'Editorial story framing' };
@@ -3411,7 +3612,7 @@
           if (op.kind === 'shake') return { label: 'Impact Micro-Shake', reason: 'Top transient vocal accent' };
           if (op.kind === 'circle') return { label: `Red Ring (${op.label})`, reason: 'Matched speech visual highlight' };
           if (op.kind === 'arrowPtr') return { label: `Pointer Arrow (${op.label})`, reason: 'Direct viewer cue to object' };
-          if (op.kind === 'sfx') return { label: `${op.label} · ${Math.round(op.worth * 100)}% worth`, reason: 'Transient/object moment earned a restrained audio accent' };
+          if (op.kind === 'sfx') return { label: `${op.label} · ${Math.round(op.worth * 100)}% worth`, reason: op.reason || 'Transient/object moment earned a restrained audio accent' };
           if (op.kind === 'imageOverlay') return { label: op.label, reason: 'Matching imported image correlated with the spoken object; smooth fade in/out' };
           if (op.kind === 'lightLeak') return { label: op.label, reason: `Light/reveal/wonder cue in spoken phrase: “${String(op.spokenCue || '').slice(0, 72)}”` };
           return { label: op.kind, reason: 'Timeline effect' };
@@ -3419,8 +3620,14 @@
 
         const planEntries = [
           ...silentSpans.map((s, idx) => ({ id: `cut_${idx}`, time: s.start, label: `Auto Cut · ${s.reason || 'silence'}`, reason: `${(s.end - s.start).toFixed(1)}s removed (${s.reason || 'silence'})`, preDone: true })),
-          ...filteredOps.map((op, idx) => ({ id: `op_${idx}`, time: op.t, ...describeOp(op) })),
+          ...filteredOps.map((op, idx) => {
+            const relT = op.t - vStart;
+            const nearbyPhrase = phrases.reduce((best, phrase) => Math.abs(phrase.start - relT) < (best ? Math.abs(best.start - relT) : 1.6) ? phrase : best, null);
+            const ruleId = op.ruleId || (op.kind === 'cam' ? 'emphasis-zoom' : op.kind === 'textClip' ? 'caption-face-safe' : 'contextual-effect');
+            return { id: `op_${idx}`, time: op.t, ...describeOp(op), ruleId, spokenCue: op.spokenCue || (nearbyPhrase ? nearbyPhrase.text.slice(0, 120) : '') };
+          }),
         ];
+        if (reviewNotes.length) planEntries.push({ id: 'review_audit', time: vStart, label: 'Plan review notes', reason: reviewNotes.join(' ') });
         if (isLongForm) {
           let lastBrollT = -24;
           for (const ph of phrases) {
@@ -3459,12 +3666,14 @@
               ? `${intent.tag} beat; use ${asset.sourceLabel} when a matching asset is available`
               : `Fusion-style layered composition cue; safe fallback is existing text/camera primitives`,
             assetSource: asset.sourceId,
+            ruleId: 'contextual-effect',
+            spokenCue: ph.text.slice(0, 120),
             preDone: false,
           });
         }
         planEntries.push(...motionCues);
 
-        if (aiBrain.referenceStyle?.enabled) {
+        if (aiBrain.referenceStyle?.enabled && getEditingRule('impact-frame', editingRules)?.status !== 'drop') {
           const styleProfile = isLongForm ? aiBrain.referenceStyle.longform : aiBrain.referenceStyle.shorts;
           const impactCues = scoredObs.filter((s) => s.obs.relT >= 0.6 && s.obs.relT <= dur - 0.4 && s.obs.aWin.isStrongPeak)
             .sort((a, b) => a.obs.relT - b.obs.relT);
@@ -3478,7 +3687,9 @@
               id: `impact_${Math.round(item.obs.relT * 10)}`,
               time: vStart + item.obs.relT,
               label: 'Impact cut cue',
-              reason: `Peak-aligned change; lead by ${styleProfile.impactLeadFrames} frames and use flash/zoom only if the transient is clear`,
+              reason: `Audio transient cue; profile suggests a ${styleProfile.impactLeadFrames}-frame visual lead. This is a planning heuristic, not measured frame-accurate alignment`,
+              ruleId: 'impact-frame',
+              spokenCue: phrases.reduce((best, phrase) => Math.abs(phrase.start - item.obs.relT) < (best ? Math.abs(best.start - item.obs.relT) : 1.6) ? phrase : best, null)?.text?.slice(0, 120) || '',
               preDone: false,
             });
             if (impactCount >= (isLongForm ? 4 : 6)) break;
@@ -3534,14 +3745,22 @@
         // swap the requested subtitle treatment.
         const captionStyleForRun = selectedCaptionStyle;
         if (captionStyleForRun !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
-          planEntries.push({ id: 'subtitles', time: vStart, label: `Captions (${CAPTION_PRESETS[captionStyleForRun].label})`, reason: isLongForm ? 'Chapter-aware phrase captions for long-form YouTube' : 'Opus Clip synced dynamic captions' });
+          planEntries.push({ id: 'subtitles', time: vStart, label: `Captions (${CAPTION_PRESETS[captionStyleForRun].label})`, reason: `${isLongForm ? 'Chapter-aware phrase captions for long-form YouTube' : 'Timestamped phrase captions'}; face clearance is not measured by this analyzer.` });
         }
         planEntries.sort((a, b) => a.time - b.time);
+        const effectLog = planEntries.filter((entry) => entry.id.startsWith('op_') || entry.id.startsWith('motion_') || entry.id.startsWith('impact_')).map((entry) => ({ timestamp: round2(entry.time), ruleId: entry.ruleId || 'contextual-effect', label: entry.label, spokenCue: entry.spokenCue || '', reason: entry.reason }));
+        try {
+          const priorLog = JSON.parse(localStorage.getItem('sp_ai_effect_log') || '[]');
+          localStorage.setItem('sp_ai_effect_log', JSON.stringify([...(Array.isArray(priorLog) ? priorLog : []), ...effectLog].slice(-500)));
+        } catch {}
+        console.info('[AI Edit] Effect decision log', effectLog);
+        if (reviewNotes.length) console.info('[AI Edit] Plan review', reviewNotes);
         debrief.setPlan(planEntries);
         for (const pe of planEntries) {
           if (pe.preDone) debrief.markApplied(pe.id);
         }
         debrief.setStatus(agentConfig.editing ? 'Edit Plan Ready · Editing…' : 'Edit Plan Ready');
+        updateRunProgress(agentConfig.editing ? 'Applying' : 'Checking', agentConfig.editing ? `${filteredOps.length} planned operations` : 'Reviewing the completed plan', 60);
 
         const inspPt = getInspectorPoint();
         const opWait = 105;
@@ -3568,6 +3787,7 @@
           for (let idx = 0; idx < filteredOps.length; idx++) {
             if (activeRunCancelled) break;
             const op = filteredOps[idx];
+            updateRunProgress('Applying', `${idx + 1} of ${filteredOps.length} · ${op.kind}`, 60 + ((idx + 1) / Math.max(1, filteredOps.length)) * 30);
             const rowHint = (op.kind === 'circle' || op.kind === 'arrowPtr') ? 'actions' : op.kind === 'sfx' ? 'audio' : op.kind === 'textClip' || op.kind === 'adjustPop' || op.kind === 'imageOverlay' ? 'video' : 'camera';
             scrollTimelineToTime(op.t);
             const tlPt = getTimelinePoint(winId, vStart, dur, op.t, rowHint);
@@ -3795,6 +4015,7 @@
           return;
         }
 
+        updateRunProgress('Checking', `${appliedBlocks.length} applied blocks · ${reviewNotes.length} review notes`, 96);
         try { localStorage.setItem('sp_ai_edit_ids', JSON.stringify(newIds)); } catch {}
         api.jr(vStart);
 
@@ -3821,6 +4042,7 @@
       cursors.destroy();
       activeRunRunning = false;
       activeRunStop = null;
+      clearRunProgress();
       btn.innerHTML = origHtml;
       positionBtn();
     }
@@ -3926,6 +4148,17 @@
               ${['relaxed', 'balanced', 'tight'].map((level) => `<option value="${level}" ${agentConfig.cutLevel === level ? 'selected' : ''}>${level[0].toUpperCase()}${level.slice(1)}</option>`).join('')}
             </select>
           </div>
+          <div class="sp-am-row" style="margin-top:7px">
+            <label class="sp-am-lbl" for="sp-quality-mode">Quality mode</label>
+            <select id="sp-quality-mode" class="sp-cut-level" data-quality-mode>
+              ${[['fast', 'Fast'], ['balanced', 'Balanced'], ['thorough', 'Thorough']].map(([value, label]) => `<option value="${value}" ${agentConfig.qualityMode === value ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="sp-am-row" style="margin-top:8px;display:block">
+            <input type="file" accept="video/*" data-reference-profile-file hidden />
+            <button type="button" class="k-btn sm" style="width:100%;justify-content:center" data-reference-profile>Profile reference video…</button>
+            <div data-reference-profile-result style="font-size:10px;line-height:1.4;color:var(--ui-ink-2,#a1a1aa);margin-top:6px">${aiBrain.referenceVideoProfile ? `Saved profile: ${aiBrain.referenceVideoProfile.cutCadencePerMin} candidate cuts/min; average shot ${aiBrain.referenceVideoProfile.averageShotSec}s. Zoom/caption style unavailable.` : 'No reference profile loaded.'}</div>
+          </div>
         </div>
 
         <div class="sp-am-sec">
@@ -3984,6 +4217,26 @@
         if (['relaxed', 'balanced', 'tight'].includes(e.target.value)) {
           agentConfig.cutLevel = e.target.value;
           saveAgentConfig();
+        }
+      });
+      menu.querySelector('[data-quality-mode]')?.addEventListener('change', (e) => {
+        if (['fast', 'balanced', 'thorough'].includes(e.target.value)) {
+          agentConfig.qualityMode = e.target.value;
+          saveAgentConfig();
+        }
+      });
+      const refInput = menu.querySelector('[data-reference-profile-file]');
+      menu.querySelector('[data-reference-profile]')?.addEventListener('click', () => refInput?.click());
+      refInput?.addEventListener('change', async () => {
+        const file = refInput.files?.[0];
+        if (!file) return;
+        const resultEl = menu.querySelector('[data-reference-profile-result]');
+        if (resultEl) resultEl.textContent = `Analyzing ${file.name}…`;
+        try {
+          const profile = await profileReferenceVideo(file);
+          if (resultEl) resultEl.textContent = `${profile.cutCountEstimate} candidate cuts (${profile.cutCadencePerMin}/min), avg shot ${profile.averageShotSec}s; audio transients ${profile.audioTransientsPerMin ?? 'n/a'}/min (${profile.audioNote}). Zoom frequency and caption style not measured. ${profile.caveat}`;
+        } catch (err) {
+          if (resultEl) resultEl.textContent = `Profile failed: ${err?.message || err}`;
         }
       });
       const applyWordColor = (col) => {
