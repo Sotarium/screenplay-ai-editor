@@ -1210,8 +1210,13 @@
     const proj = api.project;
     if (!proj) return;
 
-    if (api.state && api.state.previewRes !== 1 && typeof api.w$ === 'function') {
-      api.w$(1);
+    // Preview is an interactive monitor, not the final renderer. Full
+    // resolution plus Every-frame mode makes several video windows compete
+    // for the compositor. Final Render still uses the project/source quality.
+    if (api.state) {
+      if (typeof api.w$ === 'function' && api.state.previewRes === 1) api.w$(0.5);
+      api.state.everyFrame = false;
+      try { localStorage.setItem('stageos.everyFrame', '0'); } catch {}
     }
 
     if (proj.wallpaper && proj.wallpaper.kind === 'preset' && !proj.wallpaper.color) {
@@ -1227,7 +1232,21 @@
       }
     }
 
-    const { videos } = findTimelineVideos(api);
+    let { videos } = findTimelineVideos(api);
+    // Repeated AI smoke tests can leave byte-for-byte duplicate windows in a
+    // saved project. Rendering those identical videos in parallel is a major
+    // playback killer. Only remove exact duplicates: same media, start, and
+    // duration. Deliberately repeated clips at different times remain intact.
+    const seenVideoWindows = new Set();
+    for (const video of videos) {
+      const key = `${video.asset?.id || video.mediaId || ''}|${round3(video.start)}|${round3(video.duration)}`;
+      if (!key.startsWith('|') && seenVideoWindows.has(key) && video.win?.id && typeof api.ro === 'function') {
+        try { api.ro(video.win.id); } catch {}
+      } else if (!key.startsWith('|')) {
+        seenVideoWindows.add(key);
+      }
+    }
+    if (seenVideoWindows.size < videos.length) videos = findTimelineVideos(api).videos;
     if (videos.length === 1 && videos[0].win) {
       const v = videos[0];
       const win = v.win;
