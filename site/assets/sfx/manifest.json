@@ -1,837 +1,1043 @@
 {
-  "generated": "2026-12-04T02:37:26.854Z",
+  "generated": "2026-12-04T03:37:54.233Z",
   "categories": {
     "whoosh": [],
     "pop": [
       {
         "file": "kenney-interface-sounds/Audio/bong_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.123
       },
       {
         "file": "kenney-interface-sounds/Audio/confirmation_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.29
       },
       {
         "file": "kenney-interface-sounds/Audio/confirmation_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.539
       },
       {
         "file": "kenney-interface-sounds/Audio/confirmation_003.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.322
       },
       {
         "file": "kenney-interface-sounds/Audio/confirmation_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.49
       },
       {
         "file": "kenney-interface-sounds/Audio/drop_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.11
       },
       {
         "file": "kenney-interface-sounds/Audio/drop_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.191
       },
       {
         "file": "kenney-interface-sounds/Audio/drop_003.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.191
       },
       {
         "file": "kenney-interface-sounds/Audio/drop_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.287
       },
       {
         "file": "kenney-interface-sounds/Audio/pluck_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.102
       },
       {
         "file": "kenney-interface-sounds/Audio/pluck_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.165
       },
       {
         "file": "kenney-interface-sounds/Audio/select_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.043
       },
       {
         "file": "kenney-interface-sounds/Audio/select_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.043
       },
       {
         "file": "kenney-interface-sounds/Audio/select_003.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.383
       },
       {
         "file": "kenney-interface-sounds/Audio/select_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.383
       },
       {
         "file": "kenney-interface-sounds/Audio/select_005.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.383
       },
       {
         "file": "kenney-interface-sounds/Audio/select_006.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 1.944
       },
       {
         "file": "kenney-interface-sounds/Audio/select_007.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.047
       },
       {
         "file": "kenney-interface-sounds/Audio/select_008.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.047
       }
     ],
     "click": [
       {
         "file": "kenney-interface-sounds/Audio/click_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.1
       },
       {
         "file": "kenney-interface-sounds/Audio/click_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.01
       },
       {
         "file": "kenney-interface-sounds/Audio/click_003.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.01
       },
       {
         "file": "kenney-interface-sounds/Audio/click_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.01
       },
       {
         "file": "kenney-interface-sounds/Audio/click_005.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.01
       },
       {
         "file": "kenney-interface-sounds/Audio/switch_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.618
       },
       {
         "file": "kenney-interface-sounds/Audio/switch_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.611
       },
       {
         "file": "kenney-interface-sounds/Audio/switch_003.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.5
       },
       {
         "file": "kenney-interface-sounds/Audio/switch_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.5
       },
       {
         "file": "kenney-interface-sounds/Audio/switch_005.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.612
       },
       {
         "file": "kenney-interface-sounds/Audio/switch_006.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.611
       },
       {
         "file": "kenney-interface-sounds/Audio/switch_007.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.614
       },
       {
         "file": "kenney-interface-sounds/Audio/tick_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.023
       },
       {
         "file": "kenney-interface-sounds/Audio/tick_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.023
       },
       {
         "file": "kenney-interface-sounds/Audio/tick_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.055
       },
       {
         "file": "kenney-interface-sounds/Audio/toggle_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.139
       },
       {
         "file": "kenney-interface-sounds/Audio/toggle_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.139
       },
       {
         "file": "kenney-interface-sounds/Audio/toggle_003.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.139
       },
       {
         "file": "kenney-interface-sounds/Audio/toggle_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.066
       },
       {
         "file": "kenney-ui-audio/Audio/click1.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.094
       },
       {
         "file": "kenney-ui-audio/Audio/click2.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.056
       },
       {
         "file": "kenney-ui-audio/Audio/click3.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.086
       },
       {
         "file": "kenney-ui-audio/Audio/click4.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.037
       },
       {
         "file": "kenney-ui-audio/Audio/click5.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.032
       },
       {
         "file": "kenney-ui-audio/Audio/mouseclick1.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.059
       },
       {
         "file": "kenney-ui-audio/Audio/switch1.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.315
       },
       {
         "file": "kenney-ui-audio/Audio/switch10.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.367
       },
       {
         "file": "kenney-ui-audio/Audio/switch11.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.297
       },
       {
         "file": "kenney-ui-audio/Audio/switch12.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.054
       },
       {
         "file": "kenney-ui-audio/Audio/switch13.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.028
       },
       {
         "file": "kenney-ui-audio/Audio/switch14.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.033
       },
       {
         "file": "kenney-ui-audio/Audio/switch15.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.256
       },
       {
         "file": "kenney-ui-audio/Audio/switch16.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.359
       },
       {
         "file": "kenney-ui-audio/Audio/switch17.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.333
       },
       {
         "file": "kenney-ui-audio/Audio/switch18.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.435
       },
       {
         "file": "kenney-ui-audio/Audio/switch19.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.384
       },
       {
         "file": "kenney-ui-audio/Audio/switch2.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.297
       },
       {
         "file": "kenney-ui-audio/Audio/switch20.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.359
       },
       {
         "file": "kenney-ui-audio/Audio/switch21.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.41
       },
       {
         "file": "kenney-ui-audio/Audio/switch22.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.359
       },
       {
         "file": "kenney-ui-audio/Audio/switch23.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.384
       },
       {
         "file": "kenney-ui-audio/Audio/switch24.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.282
       },
       {
         "file": "kenney-ui-audio/Audio/switch25.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.384
       },
       {
         "file": "kenney-ui-audio/Audio/switch26.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.23
       },
       {
         "file": "kenney-ui-audio/Audio/switch27.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.282
       },
       {
         "file": "kenney-ui-audio/Audio/switch28.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.205
       },
       {
         "file": "kenney-ui-audio/Audio/switch29.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.307
       },
       {
         "file": "kenney-ui-audio/Audio/switch3.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.367
       },
       {
         "file": "kenney-ui-audio/Audio/switch30.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.359
       },
       {
         "file": "kenney-ui-audio/Audio/switch31.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.435
       },
       {
         "file": "kenney-ui-audio/Audio/switch32.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.435
       },
       {
         "file": "kenney-ui-audio/Audio/switch33.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.512
       },
       {
         "file": "kenney-ui-audio/Audio/switch34.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.461
       },
       {
         "file": "kenney-ui-audio/Audio/switch35.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.333
       },
       {
         "file": "kenney-ui-audio/Audio/switch36.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.307
       },
       {
         "file": "kenney-ui-audio/Audio/switch37.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.307
       },
       {
         "file": "kenney-ui-audio/Audio/switch38.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.424
       },
       {
         "file": "kenney-ui-audio/Audio/switch4.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.42
       },
       {
         "file": "kenney-ui-audio/Audio/switch5.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.315
       },
       {
         "file": "kenney-ui-audio/Audio/switch6.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.35
       },
       {
         "file": "kenney-ui-audio/Audio/switch7.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.192
       },
       {
         "file": "kenney-ui-audio/Audio/switch8.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.332
       },
       {
         "file": "kenney-ui-audio/Audio/switch9.ogg",
-        "pack": "kenney-ui-audio"
+        "pack": "kenney-ui-audio",
+        "duration": 0.262
       }
     ],
     "impact": [
       {
         "file": "kenney-impact-sounds/Audio/impactBell_heavy_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 1.48
       },
       {
         "file": "kenney-impact-sounds/Audio/impactBell_heavy_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 1.741
       },
       {
         "file": "kenney-impact-sounds/Audio/impactBell_heavy_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.697
       },
       {
         "file": "kenney-impact-sounds/Audio/impactBell_heavy_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.654
       },
       {
         "file": "kenney-impact-sounds/Audio/impactBell_heavy_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.301
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGeneric_light_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.139
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGeneric_light_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.118
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGeneric_light_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.14
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGeneric_light_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.138
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGeneric_light_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.14
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_heavy_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.241
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_heavy_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.429
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_heavy_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.247
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_heavy_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.172
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_heavy_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.399
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_light_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.21
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_light_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.21
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_light_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.21
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_light_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.21
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_light_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.21
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.543
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.543
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.543
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.543
       },
       {
         "file": "kenney-impact-sounds/Audio/impactGlass_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.543
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_heavy_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.168
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_heavy_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.359
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_heavy_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.117
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_heavy_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.207
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_heavy_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.134
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_light_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.351
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_light_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.252
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_light_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.236
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_light_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.482
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_light_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.213
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.272
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.143
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.119
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.254
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMetal_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.109
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMining_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.937
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMining_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.869
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMining_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.805
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMining_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.992
       },
       {
         "file": "kenney-impact-sounds/Audio/impactMining_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.83
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlank_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.779
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlank_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.779
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlank_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.779
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlank_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.779
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlank_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.779
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_heavy_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.489
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_heavy_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.352
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_heavy_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.494
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_heavy_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.347
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_heavy_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.559
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_light_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.542
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_light_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.655
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_light_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.489
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_light_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.528
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_light_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.657
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.609
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.616
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.515
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.654
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPlate_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.534
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_heavy_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.649
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_heavy_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.536
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_heavy_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.457
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_heavy_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.474
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_heavy_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.536
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.431
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.405
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.541
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.455
       },
       {
         "file": "kenney-impact-sounds/Audio/impactPunch_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.543
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_heavy_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.505
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_heavy_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.572
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_heavy_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.572
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_heavy_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.544
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_heavy_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.501
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.118
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.183
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.135
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.14
       },
       {
         "file": "kenney-impact-sounds/Audio/impactSoft_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.147
       },
       {
         "file": "kenney-impact-sounds/Audio/impactTin_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.159
       },
       {
         "file": "kenney-impact-sounds/Audio/impactTin_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.174
       },
       {
         "file": "kenney-impact-sounds/Audio/impactTin_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.134
       },
       {
         "file": "kenney-impact-sounds/Audio/impactTin_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.215
       },
       {
         "file": "kenney-impact-sounds/Audio/impactTin_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.179
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_heavy_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.313
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_heavy_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.313
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_heavy_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.313
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_heavy_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.313
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_heavy_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.313
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_light_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.266
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_light_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.266
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_light_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.266
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_light_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.266
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_light_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.266
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_medium_000.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.333
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_medium_001.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.333
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_medium_002.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.333
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_medium_003.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.333
       },
       {
         "file": "kenney-impact-sounds/Audio/impactWood_medium_004.ogg",
-        "pack": "kenney-impact-sounds"
+        "pack": "kenney-impact-sounds",
+        "duration": 0.333
       }
     ],
     "glitch": [
       {
         "file": "kenney-digital-audio/Audio/laser1.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.1
       },
       {
         "file": "kenney-digital-audio/Audio/laser2.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.091
       },
       {
         "file": "kenney-digital-audio/Audio/laser3.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 0.984
       },
       {
         "file": "kenney-digital-audio/Audio/laser4.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.132
       },
       {
         "file": "kenney-digital-audio/Audio/laser5.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.014
       },
       {
         "file": "kenney-digital-audio/Audio/laser6.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 0.971
       },
       {
         "file": "kenney-digital-audio/Audio/laser7.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 0.933
       },
       {
         "file": "kenney-digital-audio/Audio/laser8.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 0.987
       },
       {
         "file": "kenney-digital-audio/Audio/laser9.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.009
       },
       {
         "file": "kenney-digital-audio/Audio/zap1.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.019
       },
       {
         "file": "kenney-digital-audio/Audio/zap2.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.228
       },
       {
         "file": "kenney-digital-audio/Audio/zapThreeToneDown.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.332
       },
       {
         "file": "kenney-digital-audio/Audio/zapThreeToneUp.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.202
       },
       {
         "file": "kenney-digital-audio/Audio/zapTwoTone.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.306
       },
       {
         "file": "kenney-digital-audio/Audio/zapTwoTone2.ogg",
-        "pack": "kenney-digital-audio"
+        "pack": "kenney-digital-audio",
+        "duration": 1.202
       },
       {
         "file": "kenney-interface-sounds/Audio/glitch_001.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.02
       },
       {
         "file": "kenney-interface-sounds/Audio/glitch_002.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.03
       },
       {
         "file": "kenney-interface-sounds/Audio/glitch_003.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.01
       },
       {
         "file": "kenney-interface-sounds/Audio/glitch_004.ogg",
-        "pack": "kenney-interface-sounds"
+        "pack": "kenney-interface-sounds",
+        "duration": 0.023
       }
     ]
   }

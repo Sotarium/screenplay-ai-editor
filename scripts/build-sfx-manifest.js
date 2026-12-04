@@ -49,6 +49,12 @@ function walk(dir) {
   });
 }
 
+function durationSeconds(file) {
+  const result = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file], { encoding: 'utf8' });
+  const duration = Number(result.stdout?.trim());
+  return result.status === 0 && Number.isFinite(duration) && duration > 0 ? Math.round(duration * 1000) / 1000 : undefined;
+}
+
 fs.mkdirSync(OUT, { recursive: true });
 if (fs.existsSync(SRC)) {
   for (const z of fs.readdirSync(SRC).filter((f) => /\.zip$/i.test(f))) {
@@ -71,7 +77,10 @@ for (const pack of packs) {
   for (const f of byBase.values()) {
     const rel = path.relative(OUT, f).split(path.sep).join('/');
     const hit = RULES.find(([, re]) => re.test(path.basename(f)));
-    if (hit) categories[hit[0]].push({ file: rel, pack: pack.name });
+    if (hit) {
+      const duration = durationSeconds(f);
+      categories[hit[0]].push({ file: rel, pack: pack.name, ...(duration ? { duration } : {}) });
+    }
   }
 }
 
