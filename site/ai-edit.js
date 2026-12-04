@@ -1280,13 +1280,14 @@
     const proj = api.project;
     if (!proj) return;
 
-    // Preview is an interactive monitor, not the final renderer. Full
-    // resolution plus Every-frame mode makes several video windows compete
-    // for the compositor. Final Render still uses the project/source quality.
+    // Keep the preview controls at the user's requested quality. These values
+    // are re-applied during workspace normalization so saved projects cannot
+    // silently switch the editor back to half-resolution / sampled preview.
     if (api.state) {
-      if (typeof api.w$ === 'function' && api.state.previewRes === 1) api.w$(0.5);
-      api.state.everyFrame = false;
-      try { localStorage.setItem('stageos.everyFrame', '0'); } catch {}
+      if (typeof api.w$ === 'function' && api.state.previewRes !== 1) api.w$(1);
+      api.state.previewRes = 1;
+      api.state.everyFrame = true;
+      try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
     }
 
     if (proj.wallpaper && proj.wallpaper.kind === 'preset' && !proj.wallpaper.color) {
@@ -1364,9 +1365,8 @@
     }
   }
 
-  // Interactive playback prioritizes continuous frames over decorative
-  // compositor work. This is temporary: paused preview and final Render keep
-  // the project's configured effects and quality.
+  // Playback may disable expensive compositing temporarily, but must not
+  // downgrade preview resolution or switch off Every-frame mode.
   function installPlaybackPerformanceGuard(api) {
     if (!api?.vS || api.vS.__spPlaybackGuard) return;
     const originalPlay = api.vS;
@@ -1375,27 +1375,24 @@
     const guardedPlay = (...args) => {
       if (!saved) {
         saved = {
-          previewRes: api.state?.previewRes,
-          everyFrame: api.state?.everyFrame,
           compositionEffects: api.state?.compositionEffects,
         };
       }
       try {
         if (api.state) {
-          api.state.everyFrame = false;
           api.state.compositionEffects = false;
-          if (typeof api.w$ === 'function' && api.state.previewRes > 0.25) api.w$(0.25);
         }
-        localStorage.setItem('stageos.everyFrame', '0');
       } catch {}
       return originalPlay(...args);
     };
     const guardedPause = (...args) => {
       const result = originalPause?.(...args);
       if (saved && api.state) {
-        api.state.everyFrame = saved.everyFrame ?? false;
         api.state.compositionEffects = saved.compositionEffects;
-        if (typeof api.w$ === 'function') api.w$(saved.previewRes || 0.5);
+        api.state.previewRes = 1;
+        api.state.everyFrame = true;
+        try { localStorage.setItem('stageos.everyFrame', '1'); } catch {}
+        if (typeof api.w$ === 'function' && saved.previewRes !== 1) api.w$(1);
         saved = null;
       }
       return result;
@@ -2802,6 +2799,19 @@
         // 3 & 4. OPUS-GRADE LOCAL PRO PLANNER (when OpusClip API is toggled off)
         // =========================================================================
         const emphasisRe = /\b(fast|best|secret|stop|look|watch|how|why|never|always|first|zero|free|trick|hack|mistake|million|thousand|hundred|huge|insane|easy|need|must|boom|wait|actually|roblox|cactus|three|two|one|double|triple)\b|[!?\d]/i;
+        const selectVerbatimCallout = (phrase) => {
+          const words = Array.isArray(phrase.words) ? phrase.words : [];
+          const anchor = words.findIndex((word) => emphasisRe.test(word.text) || /\d/.test(word.text));
+          if (anchor < 0) return '';
+          // Keep the strongest spoken word together with its adjacent context;
+          // never stitch isolated keywords into a phrase the speaker did not say.
+          const start = Math.max(0, Math.min(anchor - 1, words.length - 4));
+          const text = words.slice(start, Math.min(words.length, start + 4))
+            .map((word) => String(word.text || '').trim())
+            .filter(Boolean)
+            .join(' ');
+          return text.replace(/\s+([,!.?])/g, '$1').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}!?.,]+$/gu, '').trim();
+        };
 
         // Build spoken phrases & candidate callout headlines from real transcript words
         const phrases = [];
@@ -2813,6 +2823,7 @@
               start: curPh[0].start,
               end: prev.end,
               text: curPh.map((x) => x.text).join(' ').trim(),
+              words: curPh.map((x) => ({ text: x.text })),
               hasEmp: curPh.some((x) => emphasisRe.test(x.text) || /\d/.test(x.text)),
             });
             curPh = [];
@@ -2824,6 +2835,7 @@
             start: curPh[0].start,
             end: curPh[curPh.length - 1].end,
             text: curPh.map((x) => x.text).join(' ').trim(),
+            words: curPh.map((x) => ({ text: x.text })),
             hasEmp: curPh.some((x) => emphasisRe.test(x.text) || /\d/.test(x.text)),
           });
         }
@@ -3112,7 +3124,7 @@
         if (typeof api.Hj === 'function' && primaryVideo.comp && phrases.length > 0) {
           const hookPh = phrases.find((p) => p.start < 2.2);
           const hookText = hookPh
-            ? hookPh.text.split(/\s+/).slice(0, 5).join(' ').replace(/[.?!,]+$/g, '').toUpperCase()
+            ? hookPh.words.map((word) => word.text).slice(0, 5).join(' ').replace(/[.?!,]+$/g, '')
             : '';
           if (hookText && hookText.length >= 3 && dur >= 2.2) {
             ops.push({
@@ -3133,7 +3145,7 @@
           for (const ph of phrases) {
             if (textCount >= (isLongForm ? 6 : 3) || ph.start < 5.0 || ph.start > dur - 1.8) continue;
             if (!ph.hasEmp || ph.start - lastTextT < (isLongForm ? 42.0 : 18.0)) continue;
-            const snippet = ph.text.split(/\s+/).filter((w) => emphasisRe.test(w) || /\d/.test(w)).slice(0, 3).join(' ').toUpperCase();
+            const snippet = selectVerbatimCallout(ph);
             if (snippet.length >= 3) {
               lastTextT = ph.start;
               textCount++;
