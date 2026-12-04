@@ -370,7 +370,7 @@
     opus_bold: {
       id: 'opus_bold',
       label: 'Opus Bold Pop',
-      desc: '1-line tall white bold text with active word highlight',
+      desc: '1-line condensed uppercase text, up to 3 words, active word highlighted',
       place: 'bottom',
       look: 'text',
       textColor: '#fde047',
@@ -378,7 +378,7 @@
       uppercase: true,
       maxWords: 3,
       maxChars: 24,
-      textLook: { font: 'Montserrat, Inter, system-ui, sans-serif', size: 68, align: 'center', weight: 900, singleLine: true, outline: true, baseColor: '#ffffff' },
+      textLook: { font: 'Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif', size: 70, align: 'center', weight: 900, singleLine: true, outline: true, outlineWidth: 3, letterSpacing: -1.1, baseColor: '#ffffff' },
     },
     hormozi_green: {
       id: 'hormozi_green',
@@ -2788,18 +2788,23 @@
         // Plan MULTI-TOOL Editorial Operations (Zooms, Text Callouts, DOF Focus, Color Pop, Arrows/Circles)
         const ops = [];
         const camPlan = [];
-        const hookZoom = round2(clamp(wideZoom + 0.12, 1.06, 1.20));
-        camPlan.push({
-          relT: 0,
-          transDur: snap(Math.min(0.85, dur * 0.15)),
-          zoom: hookZoom,
-          aimX: primaryVideo.x,
-          aimY: primaryVideo.y,
-          style: 'hook',
-          isSnap: false,
-          deltaZoom: hookZoom - wideZoom,
-          energy: 0.4,
-        });
+        // A hook is earned by an actual opening signal. Do not stamp the same
+        // opening zoom onto every source, especially quiet talking-head clips.
+        const openingSignal = scoredObs.find((s) => s.obs.relT <= 2.4 && (s.score >= 0.72 || s.obs.matchedObj || s.obs.isCut));
+        const hookZoom = openingSignal ? round2(clamp(wideZoom + 0.12 + openingSignal.score * 0.035, 1.06, 1.24)) : wideZoom;
+        if (openingSignal) {
+          camPlan.push({
+            relT: 0,
+            transDur: snap(Math.min(0.85, dur * 0.15)),
+            zoom: hookZoom,
+            aimX: primaryVideo.x,
+            aimY: primaryVideo.y,
+            style: 'hook',
+            isSnap: false,
+            deltaZoom: hookZoom - wideZoom,
+            energy: openingSignal.obs.aWin.energy,
+          });
+        }
 
         let curZoom = hookZoom;
         let prevAimX = primaryVideo.x;
@@ -2807,6 +2812,8 @@
         let lastStyle = 'hook';
         let snapCount = 0;
         let sideSign = 1;
+        const editSeed = Math.abs(Math.round((dur * 11) + (phrases.length * 17) + (observations.length * 7))) % 4;
+        const sectionSpan = isLongForm ? 75 : Math.max(12, Math.min(28, dur / 3));
 
         for (const item of picked) {
           const obs = item.obs;
@@ -2819,6 +2826,7 @@
           let aimX = obs.subjX;
           let aimY = obs.subjY;
           let reasonTag = 'Emphasis accent';
+          const sectionMode = (editSeed + Math.floor(obs.relT / sectionSpan)) % 4;
 
           if (obs.matchedObj) {
             nextZoom = round2(clamp(wideZoom + (0.48 + obs.matchedObj.worth * 0.22) * zScale, 1.46, 1.84));
@@ -2859,14 +2867,14 @@
             reasonTag = 'BREATH_RESET · Wide relief on sentence pause';
           } else if (curZoom <= wideZoom + 0.22) {
             nextZoom = round2(clamp(wideZoom + (0.26 + obs.aWin.energy * 0.18) * zScale, 1.24, 1.50));
-            const preferPan = (item.isEmpWord || aiBrain.effectWeights.panShift > aiBrain.effectWeights.jumpCut) && lastStyle !== 'panShift';
+            const preferPan = sectionMode !== 1 && (item.isEmpWord || aiBrain.effectWeights.panShift > aiBrain.effectWeights.jumpCut) && lastStyle !== 'panShift';
             if (preferPan) {
               aimX = clamp(obs.subjX + sideSign * 0.06, 0.28, 0.72);
               sideSign *= -1;
               style = 'panShift';
               reasonTag = `KEY_REVEAL · Rule-of-thirds pan (lead -${Math.round(leadAnticipate * 1000)}ms)`;
             } else {
-              style = 'punch';
+              style = sectionMode === 2 ? 'reframe' : 'punch';
               reasonTag = `KEY_REVEAL · Vocal onset punch (lead -${Math.round(leadAnticipate * 1000)}ms)`;
             }
             if (obs.aWin.isStrongPeak && lastStyle !== 'cut' && snapCount < Math.max(2, Math.floor(dur / 22))) {
@@ -3199,7 +3207,10 @@
           });
         }
 
-        const captionStyleForRun = isLongForm && selectedCaptionStyle === 'opus_bold' ? 'longform_clean' : selectedCaptionStyle;
+        // Respect the user's selected visual language across durations. The
+        // planner adapts pacing and effects for long-form; it must not silently
+        // swap the requested subtitle treatment.
+        const captionStyleForRun = selectedCaptionStyle;
         if (captionStyleForRun !== 'none' && (mappedWords.length > 0 || customCaptionOverride.trim())) {
           planEntries.push({ id: 'subtitles', time: vStart, label: `Captions (${CAPTION_PRESETS[captionStyleForRun].label})`, reason: isLongForm ? 'Chapter-aware phrase captions for long-form YouTube' : 'Opus Clip synced dynamic captions' });
         }
