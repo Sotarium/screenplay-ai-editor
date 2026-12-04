@@ -1,10 +1,20 @@
 (() => {
-  // Load the cut/audio helpers (window.SPAudio). Needed only when an AI Edit runs, so async is fine.
-  if (!window.SPAudio && !document.querySelector('script[data-sp-audio]')) {
-    const sa = document.createElement('script');
-    sa.src = './ai-audio.js';
-    sa.dataset.spAudio = '1';
-    document.head.appendChild(sa);
+  // Load and await cut/audio helpers before AI Edit calls their public methods.
+  let spAudioReady = Promise.resolve(window.SPAudio || null);
+  if (!window.SPAudio) {
+    let sa = document.querySelector('script[data-sp-audio]');
+    if (!sa) {
+      sa = document.createElement('script');
+      sa.src = './ai-audio.js';
+      sa.dataset.spAudio = '1';
+      document.head.appendChild(sa);
+    }
+    spAudioReady = new Promise((resolve) => {
+      const done = () => resolve(window.SPAudio || null);
+      sa.addEventListener('load', done, { once: true });
+      sa.addEventListener('error', done, { once: true });
+      setTimeout(done, 2500);
+    });
   }
   const BTN_ID = 'sp-ai-edit-btn';
   const CAP_BTN_ID = 'sp-captions-btn';
@@ -25,6 +35,7 @@
     autocut: true,
     minSilence: 0.75,
     cutLevel: 'balanced', // relaxed | balanced | tight (transcript-based cutting)
+    musicBed: false,
     editing: true,
     autoconfig: true,
     threeD: true,
@@ -296,6 +307,23 @@
     }
   }
 
+  async function ensureAiMusicMedia(api) {
+    const name = 'screenplay-airy-ambient-cc0.mp3';
+    const existing = Object.values(api.media || {}).find((m) => m?.name === name && m.kind === 'audio');
+    if (existing) return existing;
+    if (typeof api.aa !== 'function') return null;
+    try {
+      const resp = await fetch('/assets/music/airy.mp3');
+      if (!resp.ok) { console.warn('[ai-edit] music bed load failed', resp.status); return null; }
+      const media = await api.aa(new File([await resp.blob()], name, { type: 'audio/mpeg' }));
+      if (media && typeof api.Os === 'function') api.Os(media);
+      return media || null;
+    } catch (err) {
+      console.warn('[ai-edit] music bed load error', err);
+      return null;
+    }
+  }
+
   function addAiAudioClip(api, comp, media, start, volume = 0.34, trackIndex = 1) {
     if (!comp || !media?.id || media.kind !== 'audio') return null;
     const safeStart = Math.max(0, round3(start));
@@ -333,6 +361,39 @@
     comp.clips.push(clip);
     if (typeof api.Ds === 'function') api.Ds(comp);
     return clip;
+  }
+
+  function addAiMusicBed(api, comp, media, start, duration, words = []) {
+    if (!comp || !media?.id || media.kind !== 'audio' || !window.SPAudio?.buildMusicDuckKeyframes) return 0;
+    if ((comp.clips || []).some((clip) => clip._aiMusicBed)) return 0;
+    const loopDur = Math.max(0.1, Number(media.duration) || 0);
+    const totalDur = Math.max(0, Number(duration) || 0);
+    if (!loopDur || !totalDur) return 0;
+    let added = 0;
+    for (let offset = 0; offset < totalDur; offset += loopDur) {
+      const segmentDur = Math.min(loopDur, totalDur - offset);
+      const clip = addAiAudioClip(api, comp, media, start + offset, 0.2, 2);
+      if (!clip) continue;
+      clip.duration = segmentDur;
+      clip.title = 'AI Music Bed · Airy Ambient';
+      clip._aiMusicBed = true;
+      const localWords = words
+        .filter((word) => Number(word.end) > offset && Number(word.start) < offset + segmentDur)
+        .map((word) => ({ start: Number(word.start) - offset, end: Number(word.end) - offset }));
+      clip.volumeKeyframes = window.SPAudio.buildMusicDuckKeyframes({
+        words: localWords,
+        duration: segmentDur,
+        baseVolume: 0.2,
+        duckFactor: 0.32,
+      }).map((point, index) => ({
+        id: typeof api.ht === 'function' ? api.ht() : `ai-music-${Date.now()}-${added}-${index}`,
+        t: point.t,
+        volume: point.volume,
+      }));
+      added++;
+    }
+    if (added && typeof api.Ds === 'function') api.Ds(comp);
+    return added;
   }
 
   function chooseMatchingImage(api, text = '') {
@@ -551,11 +612,37 @@
     return `${m}:${rem}`;
   }
 
-  // Register Red Circle Canvas Overlay Renderer inside ScreenPlay's canvas pass
+  // Load the credited light-leak texture lazily for the custom overlay pass.
+  let aiLightLeakTexture = null;
+  const getAiLightLeakTexture = () => {
+    if (!aiLightLeakTexture) {
+      aiLightLeakTexture = new Image();
+      aiLightLeakTexture.src = '/assets/vfx/light-leak-7-frame.png';
+    }
+    return aiLightLeakTexture;
+  };
+
+  // Register custom AI overlays inside ScreenPlay's canvas pass.
   window.__spDrawAiOverlays = function (ctx, proj, curTime) {
     const actions = proj?.actions;
     if (!actions?.length) return;
     for (const act of actions) {
+      if (act.kind === 'lightLeak' && !act.disabled) {
+        const start = Number(act.start) || 0;
+        const dur = Math.max(0.1, Number(act.duration) || 1.7);
+        const elapsed = curTime - start;
+        if (elapsed < 0 || elapsed > dur) continue;
+        const texture = getAiLightLeakTexture();
+        if (!texture.complete || !texture.naturalWidth) continue;
+        const fadeIn = clamp(elapsed / 0.16, 0, 1);
+        const fadeOut = clamp((dur - elapsed) / 0.38, 0, 1);
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = clamp(Number(act.opacity) || 0.28, 0.05, 0.45) * Math.min(fadeIn, fadeOut);
+        ctx.drawImage(texture, 0, 0, proj.width, proj.height);
+        ctx.restore();
+        continue;
+      }
       if (act.kind !== 'circle' || !act.drawRedRing || act.disabled) continue;
       const start = act.start || 0;
       const dur = Math.max(0.1, act.duration || 1.5);
@@ -2353,6 +2440,7 @@
     activeRunCancelled = false;
     const origHtml = btn.innerHTML;
     btn.innerHTML = `<span class="press-body">${SPARKLE_SVG}<span>Stop AI</span></span>`;
+    await spAudioReady;
     // Give the browser a paint/input turn before any project cleanup or media
     // setup begins, so clicking AI Edit never creates one long startup task.
     await yieldToBrowser();
@@ -2810,6 +2898,27 @@
             start: round2(mt),
             end: round2(Math.max(mt + 0.15, timeMap(w.end) ?? mt + (w.end - w.start))),
           });
+        }
+
+        if (agentConfig.musicBed) {
+          const speechForBed = mappedWords.map(({ start, end }) => ({ start, end }));
+          if (!speechForBed.length && audioInfo?.bins?.length) {
+            const threshold = Math.max(0.0022, (audioInfo.median || 0) * 1.1);
+            for (let i = 0; i < audioInfo.bins.length; i++) {
+              if (audioInfo.bins[i] <= threshold) continue;
+              const s = timeMap(i * audioInfo.binSec);
+              const e = timeMap((i + 1) * audioInfo.binSec);
+              if (s != null && e != null && e > s) speechForBed.push({ start: s, end: e });
+            }
+          }
+          if (!speechForBed.length) {
+            api.Et('Music bed skipped: speech could not be identified for ducking', 'circle-alert');
+          } else if (primaryVideo.comp) {
+            const bedMedia = await ensureAiMusicMedia(api);
+            const count = addAiMusicBed(api, primaryVideo.comp, bedMedia, vStart, dur, speechForBed);
+            if (count) api.Et(`Added ducked CC0 music bed (${count} segment${count === 1 ? '' : 's'})`, 'circle-check');
+            else api.Et('Music bed could not be added to this composition', 'circle-alert');
+          }
         }
 
         if (activeRunCancelled) {
@@ -3286,6 +3395,13 @@
           if (imageHits.length >= (isLongForm ? 3 : 5)) break;
         }
 
+        // A warm light-leak is a semantic accent, not a repeating transition preset.
+        const lightLeakCues = window.SPAudio?.selectLightLeakCues?.(phrases, { duration: dur, maxCues: 2, minSpacing: 12 }) || [];
+        for (const cue of lightLeakCues) {
+          const at = snap(vStart + cue.start);
+          ops.push({ kind: 'lightLeak', t: at, focusT: at, dur: cue.duration, opacity: 0.28, label: 'Speech-matched light leak', spokenCue: cue.text });
+        }
+
         ops.sort((a, b) => a.t - b.t);
         saveAiBrain();
 
@@ -3305,6 +3421,7 @@
           if (op.kind === 'arrowPtr') return { label: `Pointer Arrow (${op.label})`, reason: 'Direct viewer cue to object' };
           if (op.kind === 'sfx') return { label: `${op.label} · ${Math.round(op.worth * 100)}% worth`, reason: 'Transient/object moment earned a restrained audio accent' };
           if (op.kind === 'imageOverlay') return { label: op.label, reason: 'Matching imported image correlated with the spoken object; smooth fade in/out' };
+          if (op.kind === 'lightLeak') return { label: op.label, reason: `Light/reveal/wonder cue in spoken phrase: “${String(op.spokenCue || '').slice(0, 72)}”` };
           return { label: op.kind, reason: 'Timeline effect' };
         };
 
@@ -3627,6 +3744,24 @@
                 registerBlk(imageClip);
                 await runConfigHandoff();
               }
+            } else if (op.kind === 'lightLeak') {
+              cursors.editing.setLabel('Visual');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#f59e0b');
+              const action = {
+                id: typeof api.ht === 'function' ? api.ht() : `ai-light-leak-${Date.now()}-${idx}`,
+                kind: 'lightLeak',
+                start: op.t,
+                duration: op.dur,
+                opacity: op.opacity,
+                title: op.label,
+                spokenCue: op.spokenCue,
+                _aiEdit: true,
+              };
+              proj.actions ||= [];
+              proj.actions.push(action);
+              registerBlk(action);
+              if (typeof api.Cl === 'function') api.Cl();
+              await runConfigHandoff();
             }
             debrief.markApplied(`op_${idx}`);
           }
@@ -3804,6 +3939,13 @@
         <div class="sp-am-sec">
           <div class="sp-am-row">
             <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="editing" ${agentConfig.editing ? 'checked' : ''}/>Editing</label>
+          </div>
+        </div>
+
+        <div class="sp-am-sec">
+          <div class="sp-am-row">
+            <label class="sp-am-lbl"><input type="checkbox" class="sp-sw" data-key="musicBed" ${agentConfig.musicBed ? 'checked' : ''}/>Music bed</label>
+            <span style="font-size:10px;color:var(--ui-ink-2,#a1a1aa)">Ducked under speech</span>
           </div>
         </div>
 

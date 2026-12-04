@@ -1,0 +1,32 @@
+{
+  "assets": [
+    {
+      "id": "light-leak-7-frame",
+      "name": "Light leak frame",
+      "type": "canvas-overlay-texture",
+      "file": "light-leak-7-frame.png",
+      "sourceFile": "light-leaks-source.webm",
+      "source": "https://commons.wikimedia.org/wiki/File:Light_Leaks_7_--FREE_FOOTAGE--.webm",
+      "creator": "VFX FOOTAGE",
+      "license": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "modification": "Frame sampled at 1 second and scaled to 1280x720; used with screen compositing over the picture.",
+      "integration": "Editing-agent custom canvas overlay, selected only for matching transcript semantics; not an ordinary timeline video clip."
+    },
+    {
+      "id": "light-leaks-source",
+      "name": "Light Leaks 7 source footage",
+      "type": "video-source",
+      "file": "light-leaks-source.webm",
+      "source": "https://commons.wikimedia.org/wiki/File:Light_Leaks_7_--FREE_FOOTAGE--.webm",
+      "creator": "VFX FOOTAGE",
+      "license": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "integration": "Retained as the source for the included still; not inserted directly into the timeline."
+    }
+  ],
+  "excludedTypes": [
+    "film grain", "RGB glitch", "lower thirds", "Lottie animation packs"
+  ],
+  "credits": "CREDITS.md"
+}

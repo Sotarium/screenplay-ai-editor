@@ -103,6 +103,67 @@
     return round2(clamp(targetRms / ref, 0.5, 3));
   }
 
+  /** Create clip-relative volume points that lower a music bed under transcript speech. */
+  function buildMusicDuckKeyframes({ words = [], duration, baseVolume = 0.2, duckFactor = 0.36, mergeGap = 0.28, fade = 0.12 } = {}) {
+    const dur = Math.max(0, Number(duration) || 0);
+    if (!dur) return [];
+    const base = round2(clamp(Number(baseVolume) || 0.2, 0.02, 0.8));
+    const ducked = round2(clamp(base * clamp(Number(duckFactor) || 0.36, 0.05, 1), 0.02, base));
+    const spans = words
+      .map((word) => ({ start: clamp(Number(word.start) || 0, 0, dur), end: clamp(Number(word.end) || 0, 0, dur) }))
+      .filter((word) => word.end > word.start)
+      .sort((a, b) => a.start - b.start)
+      .reduce((merged, word) => {
+        const last = merged[merged.length - 1];
+        if (last && word.start <= last.end + mergeGap) last.end = Math.max(last.end, word.end);
+        else merged.push({ ...word });
+        return merged;
+      }, []);
+
+    const points = [{ t: 0, volume: base }];
+    const push = (t, volume) => {
+      const time = round2(clamp(t, 0, dur));
+      const prev = points[points.length - 1];
+      if (prev && Math.abs(prev.t - time) < 0.005) prev.volume = volume;
+      else if (!prev || prev.volume !== volume) points.push({ t: time, volume });
+    };
+    for (const span of spans) {
+      const start = Math.max(0, span.start - fade);
+      const attackEnd = Math.min(dur, span.start + fade);
+      const releaseStart = Math.max(attackEnd, span.end - fade);
+      const end = Math.min(dur, span.end + fade);
+      push(start, base);
+      push(attackEnd, ducked);
+      push(releaseStart, ducked);
+      push(end, base);
+    }
+    if (points[points.length - 1].t < dur) points.push({ t: round2(dur), volume: base });
+    return points;
+  }
+
+  /** Select sparse light-leak cues only for matching spoken concepts, not on a fixed cadence. */
+  function selectLightLeakCues(phrases = [], { duration = Infinity, maxCues = 2, minSpacing = 12 } = {}) {
+    const topics = [
+      { re: /\b(?:light|glow|glowing|shine|shining|bright|brightness|sunlight|sunshine|golden)\b/i, score: 3 },
+      { re: /\b(?:reveal|revealing|unveil|unveiling|transformation|transformed|before|after)\b/i, score: 2 },
+      { re: /\b(?:beautiful|wonderful|amazing|magical|magic|dream|hope|joy)\b/i, score: 1 },
+    ];
+    const candidates = phrases.map((phrase) => {
+      const text = String(phrase?.text || '');
+      const matches = topics.filter((topic) => topic.re.test(text));
+      return { start: Number(phrase?.start), end: Number(phrase?.end), text, score: matches.reduce((n, topic) => n + topic.score, 0) };
+    }).filter((phrase) => phrase.score > 0 && Number.isFinite(phrase.start) && phrase.start >= 1.0 && phrase.start <= duration - 1.2)
+      .sort((a, b) => b.score - a.score || a.start - b.start);
+    const chosen = [];
+    for (const phrase of candidates) {
+      if (chosen.length >= Math.max(0, maxCues)) break;
+      if (chosen.every((cue) => Math.abs(cue.start - phrase.start) >= minSpacing)) {
+        chosen.push({ start: round2(phrase.start), duration: round2(Math.min(1.7, duration - phrase.start)), text: phrase.text });
+      }
+    }
+    return chosen.sort((a, b) => a.start - b.start);
+  }
+
   // ---- SFX manifest -------------------------------------------------------
   let manifestPromise = null;
   const lastPick = {};
@@ -122,5 +183,5 @@
     return choice;
   }
 
-  return { LEVELS, buildCutSpans, duckVolume, loudnessGain, loadManifest, pickSfx };
+  return { LEVELS, buildCutSpans, duckVolume, loudnessGain, buildMusicDuckKeyframes, selectLightLeakCues, loadManifest, pickSfx };
 });
