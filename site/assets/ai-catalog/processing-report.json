@@ -1,0 +1,17 @@
+{
+  "uniqueImages": 1662,
+  "uniqueVideos": 1,
+  "uniqueTextNotes": 1,
+  "backgroundRemoved": 10,
+  "transparentOutput": 893,
+  "duplicateSourceCopies": 1606,
+  "excludedNonCreativeFiles": 1,
+  "sourceBytes": 6029764076,
+  "catalogBytes": 288968139,
+  "roles": {
+    "cutout": 893,
+    "background-plate": 295,
+    "screen-overlay": 405,
+    "source-image": 69
+  }
+}
