@@ -42,7 +42,6 @@
     editing: true,
     autoconfig: true,
     threeD: true,
-    redCircles: true,
     judging: false,
     judgeGui: false,
     useOpusApi: false,
@@ -62,6 +61,7 @@
       agentConfig.judgeGui = false;
     }
   } catch {}
+  delete agentConfig.redCircles;
   if (!['fast', 'balanced', 'thorough'].includes(agentConfig.qualityMode)) agentConfig.qualityMode = 'balanced';
   const saveAgentConfig = () => {
     try { localStorage.setItem('sp_ai_config', JSON.stringify(agentConfig)); } catch {}
@@ -188,8 +188,7 @@
     panel.innerHTML = `<strong>${String(stage).replace(/[&<>"']/g, '')}</strong>${detail ? `<span style="opacity:.78"> · ${String(detail).replace(/[&<>"']/g, '')}</span>` : ''}${pct}`;
   }
   function clearRunProgress() { document.getElementById('sp-ai-run-progress')?.remove(); }
-  // Circles are always part of the editorial brain; there is no user toggle for them.
-  agentConfig.redCircles = true;
+  // Legacy red-circle preference is intentionally unsupported; overlays come from manifests only.
 
   // Curated Editorial Knowledge Brain + On-Device Reinforcement Training (localStorage.sp_ai_brain)
   const DEFAULT_BRAIN = {
@@ -239,7 +238,7 @@
       guardrails: [
         'Choose a technique only when transcript, object, pacing, or section structure supports it.',
         'Prefer one visual idea per beat; do not stack bounce, shake, glow, and blur on ordinary speech.',
-        'Visual overlays may only use an explicitly matched asset from /assets/vfx/manifest.json; if no asset matches, add none and say so.',
+        'Visual overlays must use an explicitly matched typed asset from /assets/vfx/manifest.json or /assets/ai-catalog/manifest.json; if no asset matches, add none and say so.',
         'Never synthesize circles, arrows, boxes, or other custom visual-overlay geometry.',
         'For unsupported Fusion nodes, emit a plan cue and use the closest existing primitive instead of pretending to execute it.',
         'Reuse an asset only when its type and tags match the spoken intent; never add random decoration.',
@@ -265,9 +264,9 @@
     assetCatalog: {
       version: 1,
       sources: [
-        { id: 'motion-design-pack', folderId: '1mcHtdwfEup0AMKGr93pLO0LmH_znOVpX', label: 'Motion Design Pack', groups: ['3D Animations', 'Overlays', 'Shadows', 'Shapes & PNGs'], access: 'public-metadata' },
-        { id: 'unresolved-drive-pack', folderId: '14akNuOk7UF3Wvt0puY_zjR1-R3fJQbxp', label: 'Provided Drive Pack 2', groups: [], access: 'unavailable' },
-        { id: 'korbann-100-assets', folderId: '1zLWNNSLBd-QXm5gCaGhvRTfVSMBChpZc', label: 'KORBANN 100+ EDITING ASSETS', groups: ['Fonts', 'GUI', 'Items', 'Titles'], access: 'public-metadata' },
+        { id: 'thumbnail-pack', label: 'Thumbnail pack' },
+        { id: 'free-thumbnail-master-pack', label: 'Free Thumbnail Master Pack-' },
+        { id: 'ai-feeds', label: 'AI Feeds' },
       ],
       items: [],
     },
@@ -324,34 +323,54 @@
         profiles: { ...DEFAULT_BRAIN.profiles, ...(sb.profiles || {}) },
         motionDesign: { ...DEFAULT_BRAIN.motionDesign, ...(sb.motionDesign || {}), techniques: { ...DEFAULT_BRAIN.motionDesign.techniques, ...(sb.motionDesign?.techniques || {}) } },
         referenceStyle: { ...DEFAULT_BRAIN.referenceStyle, ...(sb.referenceStyle || {}), shorts: { ...DEFAULT_BRAIN.referenceStyle.shorts, ...(sb.referenceStyle?.shorts || {}) }, longform: { ...DEFAULT_BRAIN.referenceStyle.longform, ...(sb.referenceStyle?.longform || {}) } },
-        assetCatalog: { ...DEFAULT_BRAIN.assetCatalog, ...(sb.assetCatalog || {}), sources: sb.assetCatalog?.sources || DEFAULT_BRAIN.assetCatalog.sources, items: Array.isArray(sb.assetCatalog?.items) ? sb.assetCatalog.items : [] },
+        assetCatalog: { ...DEFAULT_BRAIN.assetCatalog, ...(sb.assetCatalog || {}), sources: sb.assetCatalog?.sources || DEFAULT_BRAIN.assetCatalog.sources, items: [] },
         threeDPrompting: { ...DEFAULT_BRAIN.threeDPrompting, ...(sb.threeDPrompting || {}), templates: sb.threeDPrompting?.templates || DEFAULT_BRAIN.threeDPrompting.templates, fixedPipeline: sb.threeDPrompting?.fixedPipeline || DEFAULT_BRAIN.threeDPrompting.fixedPipeline, guardrails: sb.threeDPrompting?.guardrails || DEFAULT_BRAIN.threeDPrompting.guardrails },
         editorialResources: { ...DEFAULT_BRAIN.editorialResources, ...(sb.editorialResources || {}), resources: Array.isArray(sb.editorialResources?.resources) && sb.editorialResources.resources.length ? sb.editorialResources.resources : DEFAULT_BRAIN.editorialResources.resources, usage: { ...(sb.editorialResources?.usage || {}) } },
       };
     }
   } catch {}
   const saveAiBrain = () => {
-    try { localStorage.setItem('sp_ai_brain', JSON.stringify(aiBrain)); } catch {}
+    try {
+      const persistedBrain = { ...aiBrain, assetCatalog: { ...aiBrain.assetCatalog, items: [] } };
+      localStorage.setItem('sp_ai_brain', JSON.stringify(persistedBrain));
+    } catch {}
   };
   try {
     const persistedBrain = JSON.parse(localStorage.getItem('sp_ai_brain') || 'null');
-    if (!persistedBrain?.editorialResources) saveAiBrain();
+    if (!persistedBrain?.editorialResources || (Array.isArray(persistedBrain?.assetCatalog?.items) && persistedBrain.assetCatalog.items.length)) saveAiBrain();
   } catch { saveAiBrain(); }
 
-  // Asset selection stays metadata-first so Drive assets can be added later
-  // without coupling the browser editor to Google Drive downloads.
+  const ASSET_INTENT_TERMS = [
+    { tags: ['car', 'vehicle'], pattern: /\b(car|cars|vehicle|vehicles|automobile|automobiles)\b/i },
+    { tags: ['money', 'cash', 'finance'], pattern: /\b(money|cash|finance|financial|dollar|dollars|price|payment)\b/i },
+    { tags: ['phone', 'mobile', 'technology'], pattern: /\b(phone|mobile|smartphone|laptop|computer|device)\b/i },
+    { tags: ['hand'], pattern: /\b(hand|hands|finger|fingers)\b/i },
+    { tags: ['fire', 'flame'], pattern: /\b(fire|flame|flames|burning|burn)\b/i },
+    { tags: ['smoke', 'fire'], pattern: /\b(smoke|smoky|embers|spark|sparks|explosion)\b/i },
+    { tags: ['particles', 'particle'], pattern: /\b(particles|particle|dust|debris)\b/i },
+    { tags: ['graph', 'chart'], pattern: /\b(graph|chart|statistics|data visualization)\b/i },
+    { tags: ['nature', 'tree', 'plant'], pattern: /\b(tree|trees|leaf|leaves|plant|plants|nature)\b/i },
+    { tags: ['paper', 'torn paper'], pattern: /\b(paper|torn paper|rip|ripped)\b/i },
+    { tags: ['sky', 'cloud'], pattern: /\b(sky|cloud|clouds|sunset)\b/i },
+  ];
   function assetIntentForText(text = '') {
-    const t = String(text).toLowerCase();
-    if (/\b(title|headline|chapter|intro|name)\b/.test(t)) return { tag: 'title', groups: ['Titles', 'GUI', 'Shapes & PNGs'] };
-    if (/\b(stat|number|percent|money|price|metric|data)\b/.test(t)) return { tag: 'stat', groups: ['GUI', 'Items', 'Shapes & PNGs'] };
-    if (/\b(screen|app|website|software|interface|button)\b/.test(t)) return { tag: 'ui', groups: ['GUI', 'Overlays', 'Items'] };
-    if (/\b(prove|proof|show|example|look|object|product)\b/.test(t)) return { tag: 'proof', groups: ['Items', '3D Animations', 'Overlays'] };
-    return { tag: 'accent', groups: ['Overlays', 'Shadows', 'Shapes & PNGs'] };
+    const value = String(text || '');
+    const matched = ASSET_INTENT_TERMS.filter((entry) => entry.pattern.test(value));
+    return { tags: [...new Set(matched.flatMap((entry) => entry.tags))], labels: matched.map((entry) => entry.tags[0]) };
   }
-  function chooseAssetSource(text = '') {
+  function chooseAssetSource(text = '', options = {}) {
     const intent = assetIntentForText(text);
-    const source = (aiBrain.assetCatalog?.sources || []).find((src) => src.access !== 'unavailable' && intent.groups.some((g) => (src.groups || []).includes(g)));
-    return source ? { sourceId: source.id, sourceLabel: source.label, intent } : { sourceId: null, sourceLabel: 'No catalog match', intent };
+    const types = Array.isArray(options.types) && options.types.length ? new Set(options.types) : null;
+    if (!intent.tags.length) return { asset: null, score: 0, intent };
+    const candidates = (aiBrain.assetCatalog?.items || []).filter((item) => item && (!types || types.has(item.type)));
+    const ranked = candidates.map((asset) => {
+      const assetTags = new Set([...(asset.tags || []), ...String(asset.name || '').toLowerCase().split(/[^a-z0-9]+/), ...(asset.sourceFolders || []).flatMap((folder) => String(folder).toLowerCase().split(/[^a-z0-9]+/))]);
+      const matchedTags = intent.tags.filter((tag) => assetTags.has(tag));
+      return { asset, matchedTags, score: matchedTags.length };
+    }).filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || String(a.asset.id).localeCompare(String(b.asset.id)));
+    const best = ranked[0];
+    return best ? { asset: best.asset, score: best.score, matchedTags: best.matchedTags, intent } : { asset: null, score: 0, intent };
   }
 
   function editorialHash(value = '') {
@@ -697,6 +716,50 @@
     return `${m}:${rem}`;
   }
 
+  let aiCatalogManifestPromise = null;
+  let aiCatalogManifest = null;
+  const aiCatalogOverlayImages = new Map();
+  async function loadAiCatalogManifest() {
+    if (!aiCatalogManifestPromise) {
+      aiCatalogManifestPromise = fetch('/assets/ai-catalog/manifest.json', { cache: 'no-cache' })
+        .then((response) => response.ok ? response.json() : null)
+        .catch((error) => { console.warn('[ai-edit] asset catalog unavailable', error); return null; })
+        .then((manifest) => {
+          if (!manifest || !Array.isArray(manifest.assets)) {
+            if (aiBrain.assetCatalog) aiBrain.assetCatalog.items = [];
+            return null;
+          }
+          aiCatalogManifest = manifest;
+          aiBrain.assetCatalog = {
+            ...(aiBrain.assetCatalog || {}),
+            version: manifest.schemaVersion || 1,
+            sources: Array.isArray(manifest.sources) ? manifest.sources : [],
+            items: manifest.assets,
+          };
+          return manifest;
+        });
+    }
+    return aiCatalogManifestPromise;
+  }
+  function getAiCatalogAsset(id, expectedType) {
+    return aiCatalogManifest?.assets?.find((asset) => asset.id === id && (!expectedType || asset.type === expectedType)) || null;
+  }
+  function getAiCatalogOverlayImage(asset) {
+    if (!asset?.file) return null;
+    if (!aiCatalogOverlayImages.has(asset.id)) {
+      const image = new Image();
+      image.src = `/assets/ai-catalog/${asset.file}`;
+      aiCatalogOverlayImages.set(asset.id, image);
+    }
+    return aiCatalogOverlayImages.get(asset.id);
+  }
+  window.__spAiCatalog = {
+    load: loadAiCatalogManifest,
+    search: (text, types) => chooseAssetSource(text, { types }),
+    getCount: () => aiBrain.assetCatalog?.items?.length || 0,
+  };
+  void loadAiCatalogManifest();
+
   // VFX assets must have an explicit, typed entry in the checked-in manifest.
   let aiVfxManifestPromise = null;
   async function getAiVfxAsset(id, expectedType) {
@@ -734,6 +797,23 @@
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         ctx.globalAlpha = clamp(Number(act.opacity) || 0.28, 0.05, 0.45) * Math.min(fadeIn, fadeOut);
+        ctx.drawImage(texture, 0, 0, proj.width, proj.height);
+        ctx.restore();
+        continue;
+      }
+      if (act.kind === 'catalogOverlay' && !act.disabled) {
+        const asset = getAiCatalogAsset(act.assetId, 'screen-overlay');
+        const start = Number(act.start) || 0;
+        const dur = Math.max(0.1, Number(act.duration) || 1.7);
+        const elapsed = curTime - start;
+        if (!asset || elapsed < 0 || elapsed > dur) continue;
+        const texture = getAiCatalogOverlayImage(asset);
+        if (!texture?.complete || !texture.naturalWidth) continue;
+        const fadeIn = clamp(elapsed / 0.14, 0, 1);
+        const fadeOut = clamp((dur - elapsed) / 0.32, 0, 1);
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = clamp(Number(act.opacity) || 0.22, 0.04, 0.36) * Math.min(fadeIn, fadeOut);
         ctx.drawImage(texture, 0, 0, proj.width, proj.height);
         ctx.restore();
         continue;
@@ -2514,7 +2594,7 @@
     // Give the browser a paint/input turn before any project cleanup or media
     // setup begins, so clicking AI Edit never creates one long startup task.
     await yieldToBrowser();
-    const editingRules = await loadEditingRules();
+    const [editingRules] = await Promise.all([loadEditingRules(), loadAiCatalogManifest()]);
     if (!editingRules) api.Et('Editing rules file unavailable; heuristics will be labeled as unverified', 'circle-alert');
     if (activeRunCancelled) {
       btn.innerHTML = origHtml;
@@ -3464,10 +3544,35 @@
           ops.push({ kind: 'sfx', t: st, focusT: st, sfxKind: kind, volume: round2(clamp(0.18 + hit.worth * 0.22, 0.18, 0.38)), label: `${kind} SFX`, worth: hit.worth, ruleId: 'sfx-under-speech', spokenCue: wordCue, reason: `Sparse ${kind} cue from ${hit.obs.isCut ? 'visual cut' : hit.obs.matchedObj ? `matched object ${hit.obs.matchedObj.label}` : 'audio transient'}; speech ducking applies${wordCue ? ` near “${wordCue}”` : ''}.` });
         }
 
-        // A warm light-leak is a semantic accent, not a repeating transition preset.
+        // Catalog overlays require an explicit spoken subject match and are
+        // never replaced with generated geometry or a generic fallback.
+        const catalogOverlayOps = [];
+        const usedCatalogOverlayIds = new Set();
+        let lastCatalogOverlayAt = -99;
+        for (const phrase of phrases) {
+          if (catalogOverlayOps.length >= 2) break;
+          const relT = Number(phrase.start) || 0;
+          if (relT - lastCatalogOverlayAt < 12) continue;
+          const match = chooseAssetSource(phrase.text, { types: ['screen-overlay'] });
+          if (!match.asset || usedCatalogOverlayIds.has(match.asset.id)) continue;
+          const duration = clamp((Number(phrase.end) || relT + 1.6) - relT, 1.2, 2.4);
+          const op = {
+            kind: 'catalogOverlay', assetId: match.asset.id, t: snap(vStart + relT), focusT: snap(vStart + relT),
+            dur: duration, opacity: 0.22, label: match.asset.name, spokenCue: String(phrase.text || '').slice(0, 120),
+            ruleId: 'catalog-semantic-overlay', matchedTags: match.matchedTags,
+            reason: `Screen-overlay asset matched explicit spoken tags (${match.matchedTags.join(', ')}); no generated shapes.`,
+          };
+          ops.push(op);
+          catalogOverlayOps.push(op);
+          usedCatalogOverlayIds.add(match.asset.id);
+          lastCatalogOverlayAt = relT;
+        }
+
+        // The pre-existing light-leak is also a manifest asset, not a preset.
         const lightLeakAsset = await getAiVfxAsset('light-leak-7-frame', 'canvas-overlay-texture');
         const lightLeakCues = lightLeakAsset ? (window.SPAudio?.selectLightLeakCues?.(phrases, { duration: dur, maxCues: 2, minSpacing: 12 }) || []) : [];
         for (const cue of lightLeakCues) {
+          if (catalogOverlayOps.some((op) => Math.abs((op.t - vStart) - cue.start) < 1.5)) continue;
           const at = snap(vStart + cue.start);
           ops.push({ kind: 'lightLeak', assetId: lightLeakAsset.id, t: at, focusT: at, dur: cue.duration, opacity: 0.28, label: lightLeakAsset.name, spokenCue: cue.text });
         }
@@ -3485,7 +3590,7 @@
         // transcript/plan. It does not pretend to verify face overlap or sound
         // waveform peak alignment when those signals are unavailable.
         const reviewNotes = [];
-        if (!lightLeakAsset || !lightLeakCues.length) reviewNotes.push('No suitable VFX manifest asset matched this edit; no visual overlay was added.');
+        if (!catalogOverlayOps.length && (!lightLeakAsset || !lightLeakCues.length)) reviewNotes.push('No suitable VFX or asset-catalog overlay matched this edit; no visual overlay was added.');
         const reviewPassLimit = qualityMode === 'thorough' ? 3 : 1;
         const speechRuleEnabled = ['keep', 'change'].includes(getEditingRule('sfx-under-speech', editingRules)?.status);
         const profileTargetCpm = Number(aiBrain.referenceVideoProfile?.cutCadencePerMin || learnedProfile?.targetCutsPerMin || aiBrain.targetCutsPerMin || 6.5);
@@ -3536,6 +3641,7 @@
           if (op.kind === 'shake') return { label: 'Impact Micro-Shake', reason: 'Top transient vocal accent' };
           if (op.kind === 'sfx') return { label: `${op.label} · ${Math.round(op.worth * 100)}% worth`, reason: op.reason || 'Transient/object moment earned a restrained audio accent' };
           if (op.kind === 'lightLeak') return { label: op.label, reason: `Light/reveal/wonder cue in spoken phrase: “${String(op.spokenCue || '').slice(0, 72)}”` };
+          if (op.kind === 'catalogOverlay') return { label: `Catalog overlay · ${op.label}`, reason: `${op.reason} Spoken cue: “${String(op.spokenCue || '').slice(0, 72)}”` };
           return { label: op.kind, reason: 'Timeline effect' };
         };
 
@@ -3683,7 +3789,7 @@
             if (activeRunCancelled) break;
             const op = filteredOps[idx];
             updateRunProgress('Applying', `${idx + 1} of ${filteredOps.length} · ${op.kind}`, 60 + ((idx + 1) / Math.max(1, filteredOps.length)) * 30);
-            const rowHint = op.kind === 'sfx' ? 'audio' : op.kind === 'textClip' || op.kind === 'adjustPop' ? 'video' : 'camera';
+            const rowHint = op.kind === 'sfx' ? 'audio' : op.kind === 'textClip' || op.kind === 'adjustPop' ? 'video' : op.kind === 'catalogOverlay' ? 'actions' : 'camera';
             scrollTimelineToTime(op.t);
             const tlPt = getTimelinePoint(winId, vStart, dur, op.t, rowHint);
             cursors.editing.setTarget(tlPt.x, tlPt.y);
@@ -3818,6 +3924,25 @@
               const action = {
                 id: typeof api.ht === 'function' ? api.ht() : `ai-light-leak-${Date.now()}-${idx}`,
                 kind: 'lightLeak',
+                assetId: op.assetId,
+                start: op.t,
+                duration: op.dur,
+                opacity: op.opacity,
+                title: op.label,
+                spokenCue: op.spokenCue,
+                _aiEdit: true,
+              };
+              proj.actions ||= [];
+              proj.actions.push(action);
+              registerBlk(action);
+              if (typeof api.Cl === 'function') api.Cl();
+              await runConfigHandoff();
+            } else if (op.kind === 'catalogOverlay' && getAiCatalogAsset(op.assetId, 'screen-overlay')) {
+              cursors.editing.setLabel('Visual');
+              cursors.rippleClick(tlPt.x, tlPt.y, '#f59e0b');
+              const action = {
+                id: typeof api.ht === 'function' ? api.ht() : `ai-catalog-overlay-${Date.now()}-${idx}`,
+                kind: 'catalogOverlay',
                 assetId: op.assetId,
                 start: op.t,
                 duration: op.dur,
