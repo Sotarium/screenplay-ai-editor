@@ -784,12 +784,8 @@
   }
 
   function boot() {
-    if (!ensurePanel()) {
-      const root = document.getElementById('app') || document.body;
-      const waiter = new MutationObserver(() => { if (ensurePanel()) waiter.disconnect(); });
-      waiter.observe(root, { childList: true, subtree: true });
-    }
-    observeForReinjection(); testHooks();
+    // Assets section removed
+    return;
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
 })();
